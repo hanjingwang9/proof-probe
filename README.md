@@ -1,8 +1,8 @@
-# proof-probe
+# proof-probe (CS 2520r Final Project, Fall 2026)
 
-Do language models know when their proofs are wrong? This project looks inside open models while they write Dafny annotations (loop invariants, assertions) and checks whether their internal activations predict what the Dafny verifier will say. CS 2520r final project, Fall 2026.
+Do language models know when their proofs are wrong? This project looks inside open models while they write Dafny annotations (loop invariants, assertions) and checks whether their internal activations predict what the Dafny verifier will say.
 
-The four questions, from the proposal:
+4 questions we hope to answer:
 
 1. Can a linear probe, or a simple "wrong proof" vector, predict whether an attempt will verify, and does it beat the model's own token probabilities?
 2. Dafny reports *why* a proof fails. Can a probe tell the reasons apart, and do any SAE features line up with them?
@@ -66,7 +66,7 @@ python -m pytest
 | `proofprobe/report.py` | Pilot summary and first signal check |
 | `proofprobe/pilot.py` | Command-line entry point |
 
-## Not built yet
+## TODO
 
 - SAE analysis (questions 2–3), using Llama Scope
 - Steering with the "wrong proof" vector
