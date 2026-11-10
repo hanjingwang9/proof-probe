@@ -1,0 +1,90 @@
+"""Run Dafny on an attempt and turn its output into labels.
+
+Each attempt gets a status (verified / failed / malformed / timeout) and, for
+failures, the list of reasons Dafny gave. Dafny's wording changed between
+versions (3.x said "might not hold", 4.x says "could not be proved"), so the
+patterns below accept both.
+"""
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+# (category, pattern). Order matters: the first match wins for each error line.
+FAILURE_PATTERNS = [
+    ("invariant_on_entry", r"invariant (could not be proved|might not hold) on entry"),
+    ("invariant_not_maintained", r"invariant (could not be proved to be maintained|might not be maintained)"),
+    ("postcondition", r"postcondition (could not be proved|might not hold)"),
+    ("precondition", r"precondition (for this call )?(could not be proved|might not hold)"),
+    ("assertion", r"assertion (could not be proved|might not hold)"),
+    ("index_out_of_range", r"index out of range"),
+    ("termination", r"(decreases (expression|clause)|cannot prove termination|might not terminate)"),
+]
+
+_ERROR_LINE = re.compile(r"^.*\b[Ee]rror\b:?(.*)$", re.MULTILINE)
+_SUMMARY = re.compile(r"finished with (\d+) verified, (\d+) errors?")
+# Problems with the program text itself, before verification even starts.
+_MALFORMED = re.compile(r"(parse errors? detected|resolution/type errors? detected)")
+
+
+def classify_error(message):
+    for category, pattern in FAILURE_PATTERNS:
+        if re.search(pattern, message, re.IGNORECASE):
+            return category
+    return "other"
+
+
+class DafnySetupError(RuntimeError):
+    """Dafny itself is broken (e.g. Z3 missing). Not a property of the attempt."""
+
+
+def parse_output(output, returncode=None):
+    """Turn raw Dafny output into {status, reasons, n_verified, n_errors}."""
+    # Setup problems are reported like ordinary errors ("1 resolution/type errors
+    # detected"), so without this check every attempt would be labeled malformed.
+    if "CLI: Error" in output or "Z3 is not found" in output:
+        raise DafnySetupError(output.strip().splitlines()[0])
+    if _MALFORMED.search(output):
+        return {"status": "malformed", "reasons": [], "n_verified": 0, "n_errors": None}
+
+    m = _SUMMARY.search(output)
+    n_verified = int(m.group(1)) if m else None
+    n_errors = int(m.group(2)) if m else None
+
+    if re.search(r"\btime ?outs?\b|timed out", output, re.IGNORECASE):
+        status = "timeout"
+    elif m and n_errors == 0:
+        status = "verified"
+    elif m:
+        status = "failed"
+    else:
+        # No summary line: something else went wrong (crash, unexpected format).
+        status = "malformed"
+
+    reasons = []
+    if status in ("failed", "timeout"):
+        for msg in _ERROR_LINE.findall(output):
+            reasons.append(classify_error(msg))
+    return {"status": status, "reasons": reasons, "n_verified": n_verified, "n_errors": n_errors}
+
+
+def run_dafny(program, dcfg):
+    """Write the program to a temp file, run `dafny verify`, and parse the result."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "attempt.dfy"
+        path.write_text(program)
+        cmd = [
+            dcfg["binary"],
+            "verify",
+            "--verification-time-limit",
+            str(dcfg["verification_time_limit"]),
+            str(path),
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=dcfg["timeout_seconds"])
+        except subprocess.TimeoutExpired:
+            return {"status": "timeout", "reasons": [], "n_verified": None, "n_errors": None, "raw": ""}
+        raw = proc.stdout + proc.stderr
+        result = parse_output(raw, proc.returncode)
+        result["raw"] = raw
+        return result

@@ -1,0 +1,40 @@
+# Pilot run: ~50 DafnyBench problems, a few attempts each.
+# Goal: check pass rates, how often models cheat, and whether any signal exists.
+
+run_name: pilot
+output_dir: outputs
+
+data:
+  hf_dataset: wendy-sun/DafnyBench
+  split: test
+  num_problems: 50
+  max_program_chars: 2500   # skip very long programs so prompts + outputs fit
+  seed: 0
+
+generation:
+  samples_per_problem: 10
+  temperature: 0.8
+  top_p: 0.95
+  max_new_tokens: 2048
+  batch_size: 5             # attempts generated at once; lower this if you run out of memory
+
+dafny:
+  binary: dafny             # path to the Dafny CLI
+  timeout_seconds: 120      # wall-clock limit per attempt
+  verification_time_limit: 30   # Dafny's own per-check limit (seconds)
+
+models:
+  # SAE model: Llama Scope SAEs are trained on the *base* model's residual stream.
+  llama:
+    hf_id: meta-llama/Llama-3.1-8B
+    chat: false             # base model: plain completion prompt
+    dtype: bfloat16
+    layers: [8, 15, 23]     # residual stream after these blocks (Llama Scope names these L8R, L15R, ...)
+
+  # Strong model: probes and "wrong proof" vectors only (no SAEs).
+  qwen:
+    hf_id: Qwen/Qwen3.8-27B
+    chat: true
+    chat_template_kwargs: {enable_thinking: false}   # TODO: check this flag on the Qwen3.8 model card
+    dtype: bfloat16
+    layers: [16, 32, 48]    # TODO: set from the model's actual depth (num_hidden_layers)
