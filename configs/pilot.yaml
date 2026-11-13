@@ -35,6 +35,9 @@ models:
   qwen:
     hf_id: Qwen/Qwen3.8-27B
     chat: true
-    chat_template_kwargs: {enable_thinking: false}   # TODO: check this flag on the Qwen3.8 model card
+    chat_template_kwargs: {enable_thinking: false}   # confirmed: the chat template supports this flag
     dtype: bfloat16
-    layers: [16, 32, 48]    # TODO: set from the model's actual depth (num_hidden_layers)
+    layers: [16, 32, 48]    # confirmed: the model has 64 layers, so these are 25% / 50% / 75% depth
+    # The checkpoint is saved as a multimodal model; its weight names only match that
+    # class (checked: 0 missing). We feed it text only.
+    auto_class: AutoModelForImageTextToText

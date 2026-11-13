@@ -30,7 +30,7 @@ Dafny needs .NET 8 and the Z3 solver. The easiest route is a release zip from [g
 
 Llama-3.1-8B is a gated model: accept the license on Hugging Face, then `huggingface-cli login`.
 
-**GPU:** Llama-3.1-8B needs about 16 GB of GPU memory in bfloat16. Qwen3.8-27B needs about 55 GB, so it needs a cluster or cloud GPU (e.g. one 80 GB A100/H100).
+**GPU:** Llama-3.1-8B needs about 16 GB of GPU memory in bfloat16. Qwen3.8-27B needs about 55 GB: one 80 GB GPU (A100/H100), or two 40–48 GB GPUs (the model is split across them automatically).
 
 ## Running the pilot
 
@@ -46,11 +46,19 @@ python -m proofprobe.pilot report      --model llama
 
 Swap `--model qwen` for the strong model. The report (`outputs/pilot/<model>_report.json`) has pass rates, failure reasons, cheat flags, and probe / vector / baseline AUROCs per layer.
 
-Tests (the Dafny one runs only if Dafny is installed):
+
+`scripts/gpu_job.sh` runs generation and then activations. For example, Qwen on two 48 GB GPUs:
 
 ```bash
-python -m pytest
+git clone <repo> && cd proof-probe
+python -m venv .venv && source .venv/bin/activate
+pip install --index-url https://download.pytorch.org/whl/cu128 torch && pip install -r requirements.txt
+python -m proofprobe.pilot select --config configs/qwen_v2_2gpu.yaml
+bash scripts/gpu_job.sh qwen configs/qwen_v2_2gpu.yaml 38
 ```
+
+Then copy `outputs/<run_name>/qwen_*` back and run `verify` and `report` where Dafny is installed.
+
 
 ## Layout
 

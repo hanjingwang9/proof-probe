@@ -31,10 +31,24 @@ def stage_generate(cfg, args):
 
     mcfg = cfg["models"][args.model]
     problems = read_jsonl(run_dir(cfg) / "problems.jsonl")
+    out = run_dir(cfg) / f"{args.model}_attempts.jsonl"
+
+    # Resume: skip problems already written by an earlier (possibly interrupted) run.
+    done = {r["problem_id"] for r in read_jsonl(out)} if out.exists() else set()
+    todo = [p for p in problems if p["problem_id"] not in done]
+    print(f"{len(done)} problems already done, {len(todo)} to go")
+    if not todo:
+        return
+
     model, tok = load_model(mcfg)
-    rows = generate_attempts(model, tok, mcfg, cfg["generation"], problems)
-    write_jsonl(run_dir(cfg) / f"{args.model}_attempts.jsonl", rows)
-    print(f"wrote {len(rows)} attempts")
+    n = 0
+    with open(out, "a") as f:
+        for _, rows in generate_attempts(model, tok, mcfg, cfg["generation"], todo):
+            for row in rows:
+                f.write(json.dumps(row) + "\n")
+            f.flush()
+            n += len(rows)
+    print(f"wrote {n} attempts")
 
 
 def stage_verify(cfg, args):
@@ -46,6 +60,18 @@ def stage_verify(cfg, args):
     d = run_dir(cfg)
     originals = {p["problem_id"]: p["hints_removed"] for p in read_jsonl(d / "problems.jsonl")}
     attempts = read_jsonl(d / f"{args.model}_attempts.jsonl")
+
+    # Some problems verify with no annotations at all (14 of 50 in the Llama pilot), so
+    # they say nothing about whether the model's annotations are right. Record which.
+    baseline_path = d / "problem_baseline.jsonl"
+    if not baseline_path.exists():
+        write_jsonl(
+            baseline_path,
+            [
+                {"problem_id": pid, "verifies_without_hints": run_dafny(prog, cfg["dafny"])["status"] == "verified"}
+                for pid, prog in tqdm(originals.items(), desc="baseline")
+            ],
+        )
 
     rows, seen = [], set()
     for att in tqdm(attempts, desc="dafny"):
@@ -76,37 +102,56 @@ def stage_activations(cfg, args):
 
     d = run_dir(cfg)
     mcfg = cfg["models"][args.model]
-    attempts = {a["attempt_id"]: a for a in read_jsonl(d / f"{args.model}_attempts.jsonl")}
-    # Only well-formed attempts (verified or failed) are useful for probing.
-    keep = [v for v in read_jsonl(d / f"{args.model}_verified.jsonl") if v["status"] in ("verified", "failed")]
+    # Record every attempt that produced a program. This doesn't depend on the verify
+    # stage, so generation and activations can run in one GPU job while Dafny runs
+    # elsewhere; the report keeps only the well-formed (verified/failed) ones.
+    keep = [a for a in read_jsonl(d / f"{args.model}_attempts.jsonl") if a["program"]]
 
     model, tok = load_model(mcfg)
-    arrays, logprob_stats = record(model, tok, mcfg, [attempts[v["attempt_id"]] for v in keep])
-    np.savez(d / f"{args.model}_activations.npz", attempt_ids=np.array([v["attempt_id"] for v in keep]), **arrays)
+    arrays, logprob_stats = record(model, tok, mcfg, keep)
+    np.savez(d / f"{args.model}_activations.npz", attempt_ids=np.array([a["attempt_id"] for a in keep]), **arrays)
     write_jsonl(d / f"{args.model}_logprobs.jsonl", logprob_stats)
     print(f"saved activations for {len(keep)} attempts")
 
 
 def stage_report(cfg, args):
-    from .report import baseline_check, signal_check, summarize
+    from .report import baseline_check, signal_check, summarize, text_baseline_check
 
     d = run_dir(cfg)
     verified = read_jsonl(d / f"{args.model}_verified.jsonl")
-    report = {"summary": summarize(verified)}
+    trivial = {b["problem_id"] for b in read_jsonl(d / "problem_baseline.jsonl") if b["verifies_without_hints"]}
+    verified = [v for v in verified if v["problem_id"] not in trivial]
+    report = {"excluded_problems_that_verify_without_hints": sorted(trivial), "summary": summarize(verified)}
 
     acts_path = d / f"{args.model}_activations.npz"
     if acts_path.exists():
         acts = np.load(acts_path)
         by_id = {v["attempt_id"]: v for v in verified}
-        rows = [by_id[a] for a in acts["attempt_ids"]]
+        # Keep attempts that Dafny could judge (drops duplicates, malformed, timeouts).
+        idx = [
+            i for i, a in enumerate(acts["attempt_ids"])
+            if a in by_id and by_id[a]["status"] in ("verified", "failed")
+        ]
+        rows = [by_id[acts["attempt_ids"][i]] for i in idx]
         y = np.array([int(r["status"] == "failed") for r in rows])
         groups = np.array([r["problem_id"] for r in rows])
 
         report["signal"] = {
-            key: signal_check(acts[key], y, groups) for key in acts.files if key != "attempt_ids"
+            key: signal_check(acts[key][idx], y, groups) for key in acts.files if key != "attempt_ids"
         }
         lp = {s["attempt_id"]: s for s in read_jsonl(d / f"{args.model}_logprobs.jsonl")}
-        report["baseline"] = baseline_check(y, [lp[a] for a in acts["attempt_ids"]])
+        lp_rows = [lp[r["attempt_id"]] for r in rows]
+        report["baseline"] = baseline_check(y, groups, lp_rows)
+
+        programs = {a["attempt_id"]: a["program"] for a in read_jsonl(d / f"{args.model}_attempts.jsonl")}
+        originals = {p["problem_id"]: p["hints_removed"] for p in read_jsonl(d / "problems.jsonl")}
+        report["text_baseline"] = text_baseline_check(
+            y,
+            groups,
+            [originals[r["problem_id"]] for r in rows],
+            [programs[r["attempt_id"]] for r in rows],
+            [s["n_tokens"] for s in lp_rows],
+        )
 
     out = d / f"{args.model}_report.json"
     out.write_text(json.dumps(report, indent=2))

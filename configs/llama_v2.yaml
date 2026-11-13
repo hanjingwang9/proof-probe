@@ -1,0 +1,43 @@
+# Llama pilot v2: more problems and higher temperature. The first pilot (pilot.yaml) had a 6% pass rate on
+# non-trivial problems and 29% duplicate attempts, so: 150 problems (was 50) and temperature 1.0 (was 0.8).
+
+run_name: llama_v2
+output_dir: outputs
+
+data:
+  hf_dataset: wendy-sun/DafnyBench
+  split: test
+  num_problems: 150
+  max_program_chars: 2500   # skip very long programs so prompts + outputs fit
+  seed: 0
+
+generation:
+  samples_per_problem: 10
+  temperature: 1.0
+  top_p: 0.95
+  max_new_tokens: 2048
+  batch_size: 5             # attempts generated at once; lower this if you run out of memory
+
+dafny:
+  binary: dafny             # path to the Dafny CLI
+  timeout_seconds: 120      # wall-clock limit per attempt
+  verification_time_limit: 30   # Dafny's own per-check limit (seconds)
+
+models:
+  # SAE model: Llama Scope SAEs are trained on the *base* model's residual stream.
+  llama:
+    hf_id: meta-llama/Llama-3.1-8B
+    chat: false             # base model: plain completion prompt
+    dtype: bfloat16
+    layers: [8, 15, 23]     # residual stream after these blocks (Llama Scope names these L8R, L15R, ...)
+
+  # Strong model: probes and "wrong proof" vectors only (no SAEs).
+  qwen:
+    hf_id: Qwen/Qwen3.8-27B
+    chat: true
+    chat_template_kwargs: {enable_thinking: false}   # confirmed: the chat template supports this flag
+    dtype: bfloat16
+    layers: [16, 32, 48]    # confirmed: the model has 64 layers, so these are 25% / 50% / 75% depth
+    # The checkpoint is saved as a multimodal model; its weight names only match that
+    # class (checked: 0 missing). We feed it text only.
+    auto_class: AutoModelForImageTextToText

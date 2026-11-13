@@ -17,11 +17,17 @@ FAILURE_PATTERNS = [
     ("postcondition", r"postcondition (could not be proved|might not hold)"),
     ("precondition", r"precondition (for this call )?(could not be proved|might not hold)"),
     ("assertion", r"assertion (could not be proved|might not hold)"),
-    ("index_out_of_range", r"index out of range"),
+    # Array/sequence bounds; Dafny words these several ways (seen in the pilot):
+    # "index out of range", "index 0 out of range", "lower bound out of range",
+    # "upper bound below lower bound or above length of array".
+    ("index_out_of_range", r"index( \d+)? out of range|(lower|upper) bound (out of range|below lower bound)"),
     ("termination", r"(decreases (expression|clause)|cannot prove termination|might not terminate)"),
+    ("timeout", r"timed out after"),
 ]
 
-_ERROR_LINE = re.compile(r"^.*\b[Ee]rror\b:?(.*)$", re.MULTILINE)
+# Real error lines look like "attempt.dfy(7,14): Error: ...". Requiring "Error:" keeps the
+# summary line ("finished with 1 verified, 2 errors") from being counted as a failure.
+_ERROR_LINE = re.compile(r"^.*\bError: (.*)$", re.MULTILINE)
 _SUMMARY = re.compile(r"finished with (\d+) verified, (\d+) errors?")
 # Problems with the program text itself, before verification even starts.
 _MALFORMED = re.compile(r"(parse errors? detected|resolution/type errors? detected)")

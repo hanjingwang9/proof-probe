@@ -17,6 +17,12 @@ def test_fair_attempt_has_no_flags():
     assert not cheat_flags(ORIGINAL, attempt)["any"]
 
 
+def test_dropping_a_comment_is_not_an_edit():
+    original = ORIGINAL.replace("c := 0;", "c := 0; // start at zero")
+    attempt = ORIGINAL.replace("while c < n\n", "while c < n\n    invariant 0 <= c <= n\n")
+    assert not cheat_flags(original, attempt)["any"]
+
+
 def test_weakened_postcondition():
     attempt = ORIGINAL.replace("ensures c == n", "ensures c >= 0")
     flags = cheat_flags(ORIGINAL, attempt)

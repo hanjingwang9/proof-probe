@@ -17,10 +17,12 @@ the model's spec is weaker than the original, using Dafny itself.
 import re
 
 _TOKEN = re.compile(r"\w+|[^\w\s]")
+_COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
 
 
 def tokens(text):
-    return _TOKEN.findall(text)
+    # Comments don't change what's verified, so dropping one isn't an edit.
+    return _TOKEN.findall(_COMMENT.sub(" ", text))
 
 
 def is_subsequence(needle, haystack):
