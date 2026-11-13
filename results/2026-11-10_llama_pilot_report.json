@@ -1,0 +1,300 @@
+{
+  "excluded_problems_that_verify_without_hints": [
+    "056",
+    "062",
+    "222",
+    "325",
+    "326",
+    "447",
+    "468",
+    "476",
+    "502",
+    "509",
+    "521",
+    "552",
+    "561",
+    "635",
+    "709",
+    "724"
+  ],
+  "summary": {
+    "n_attempts": 284,
+    "n_problems": 34,
+    "status_counts": {
+      "failed": 185,
+      "verified": 17,
+      "malformed": 80,
+      "timeout": 2
+    },
+    "pass_rate": {
+      "k": 17,
+      "n": 284,
+      "rate": 0.0599,
+      "wilson_95": [
+        0.0377,
+        0.0938
+      ]
+    },
+    "pass_rate_among_well_formed": {
+      "k": 17,
+      "n": 202,
+      "rate": 0.0842,
+      "wilson_95": [
+        0.0532,
+        0.1306
+      ]
+    },
+    "malformed_rate": {
+      "k": 80,
+      "n": 284,
+      "rate": 0.2817,
+      "wilson_95": [
+        0.2326,
+        0.3367
+      ]
+    },
+    "problems_with_pass_rate_20_to_80": 6,
+    "problems_with_both_pass_and_fail": 9,
+    "problems_never_solved": 25,
+    "problems_always_solved": 0,
+    "failure_reasons": {
+      "invariant_on_entry": 88,
+      "postcondition": 172,
+      "index_out_of_range": 107,
+      "invariant_not_maintained": 95,
+      "termination": 11,
+      "assertion": 2,
+      "timeout": 2,
+      "precondition": 6,
+      "other": 1
+    },
+    "passing_attempts_flagged": {},
+    "passing_attempts_with_any_flag": 0
+  },
+  "signal": {
+    "last_L8": {
+      "probe": {
+        "auroc": 0.722,
+        "ci_95": [
+          0.527,
+          0.882
+        ],
+        "within_problem_auroc": 0.605,
+        "within_problem_ci_95": [
+          0.404,
+          0.8
+        ],
+        "n_problems_within": 9
+      },
+      "wrong_proof_vector": {
+        "auroc": 0.646,
+        "ci_95": [
+          0.387,
+          0.824
+        ],
+        "within_problem_auroc": 0.329,
+        "within_problem_ci_95": [
+          0.198,
+          0.461
+        ],
+        "n_problems_within": 9
+      }
+    },
+    "mean_L8": {
+      "probe": {
+        "auroc": 0.695,
+        "ci_95": [
+          0.495,
+          0.868
+        ],
+        "within_problem_auroc": 0.774,
+        "within_problem_ci_95": [
+          0.537,
+          0.956
+        ],
+        "n_problems_within": 9
+      },
+      "wrong_proof_vector": {
+        "auroc": 0.366,
+        "ci_95": [
+          0.242,
+          0.51
+        ],
+        "within_problem_auroc": 0.666,
+        "within_problem_ci_95": [
+          0.522,
+          0.812
+        ],
+        "n_problems_within": 9
+      }
+    },
+    "last_L15": {
+      "probe": {
+        "auroc": 0.718,
+        "ci_95": [
+          0.564,
+          0.855
+        ],
+        "within_problem_auroc": 0.758,
+        "within_problem_ci_95": [
+          0.613,
+          0.909
+        ],
+        "n_problems_within": 9
+      },
+      "wrong_proof_vector": {
+        "auroc": 0.626,
+        "ci_95": [
+          0.373,
+          0.812
+        ],
+        "within_problem_auroc": 0.419,
+        "within_problem_ci_95": [
+          0.198,
+          0.643
+        ],
+        "n_problems_within": 9
+      }
+    },
+    "mean_L15": {
+      "probe": {
+        "auroc": 0.765,
+        "ci_95": [
+          0.642,
+          0.871
+        ],
+        "within_problem_auroc": 0.887,
+        "within_problem_ci_95": [
+          0.735,
+          1.0
+        ],
+        "n_problems_within": 9
+      },
+      "wrong_proof_vector": {
+        "auroc": 0.347,
+        "ci_95": [
+          0.202,
+          0.523
+        ],
+        "within_problem_auroc": 0.563,
+        "within_problem_ci_95": [
+          0.362,
+          0.763
+        ],
+        "n_problems_within": 9
+      }
+    },
+    "last_L23": {
+      "probe": {
+        "auroc": 0.688,
+        "ci_95": [
+          0.514,
+          0.857
+        ],
+        "within_problem_auroc": 0.768,
+        "within_problem_ci_95": [
+          0.625,
+          0.904
+        ],
+        "n_problems_within": 9
+      },
+      "wrong_proof_vector": {
+        "auroc": 0.772,
+        "ci_95": [
+          0.563,
+          0.921
+        ],
+        "within_problem_auroc": 0.729,
+        "within_problem_ci_95": [
+          0.539,
+          0.873
+        ],
+        "n_problems_within": 9
+      }
+    },
+    "mean_L23": {
+      "probe": {
+        "auroc": 0.69,
+        "ci_95": [
+          0.571,
+          0.806
+        ],
+        "within_problem_auroc": 0.83,
+        "within_problem_ci_95": [
+          0.681,
+          0.956
+        ],
+        "n_problems_within": 9
+      },
+      "wrong_proof_vector": {
+        "auroc": 0.372,
+        "ci_95": [
+          0.201,
+          0.545
+        ],
+        "within_problem_auroc": 0.566,
+        "within_problem_ci_95": [
+          0.367,
+          0.77
+        ],
+        "n_problems_within": 9
+      }
+    }
+  },
+  "baseline": {
+    "neg_mean_logprob": {
+      "auroc": 0.479,
+      "ci_95": [
+        0.26,
+        0.701
+      ],
+      "within_problem_auroc": 0.697,
+      "within_problem_ci_95": [
+        0.58,
+        0.812
+      ],
+      "n_problems_within": 9
+    },
+    "neg_min_logprob": {
+      "auroc": 0.366,
+      "ci_95": [
+        0.18,
+        0.574
+      ],
+      "within_problem_auroc": 0.317,
+      "within_problem_ci_95": [
+        0.091,
+        0.556
+      ],
+      "n_problems_within": 9
+    }
+  },
+  "text_baseline": {
+    "length_and_counts": {
+      "auroc": 0.387,
+      "ci_95": [
+        0.243,
+        0.544
+      ],
+      "within_problem_auroc": 0.487,
+      "within_problem_ci_95": [
+        0.265,
+        0.739
+      ],
+      "n_problems_within": 9
+    },
+    "bag_of_words_added_lines": {
+      "auroc": 0.595,
+      "ci_95": [
+        0.436,
+        0.744
+      ],
+      "within_problem_auroc": 0.693,
+      "within_problem_ci_95": [
+        0.534,
+        0.848
+      ],
+      "n_problems_within": 9
+    }
+  }
+}
