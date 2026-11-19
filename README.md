@@ -75,8 +75,5 @@ Then copy `outputs/<run_name>/qwen_*` back and run `verify` and `report` where D
 | `proofprobe/pilot.py` | Command-line entry point |
 
 ## TODO
-
-- SAE analysis (questions 2–3), using Llama Scope
 - Steering with the "wrong proof" vector
 - Per-token activations and the interactive proof viewer
-- An exact check of spec weakening using Dafny (the pilot uses syntactic checks)
