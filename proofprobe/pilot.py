@@ -7,6 +7,7 @@
     python -m proofprobe.pilot report      --config configs/pilot.yaml --model llama
     python -m proofprobe.pilot sae         --config configs/llama_main.yaml --model llama   # GPU, Llama only
     python -m proofprobe.pilot sae_report  --config configs/llama_main.yaml --model llama
+    python -m proofprobe.pilot steer       --config configs/llama_steer.yaml --model llama  # GPU
 
 Each stage reads the previous stage's files from outputs/<run_name>/ and writes
 its own, so stages can be rerun (or run on different machines) independently.
@@ -52,6 +53,42 @@ def stage_generate(cfg, args):
             f.flush()
             n += len(rows)
     print(f"wrote {n} attempts")
+
+
+def stage_steer(cfg, args):
+    """GPU: sample attempts on the held-out problems under each steering condition."""
+    from .generate import generate_attempts
+    from .models import load_model
+    from .steer import Steerer, steering_vectors
+
+    d = run_dir(cfg)
+    scfg = cfg["steering"]
+    problems = read_jsonl(d / "problems.jsonl")
+    out = d / f"{args.model}_steer_attempts.jsonl"
+    done = {(r["condition"], r["problem_id"]) for r in read_jsonl(out)} if out.exists() else set()
+
+    model, tok = load_model(cfg["models"][args.model])
+    vector = np.load(d / scfg["vector_file"])
+    vecs = steering_vectors(vector, scfg["conditions"], vector.shape[0], seed=scfg.get("seed", 0))
+    mcfg = cfg["models"][args.model]
+    n = 0
+    with open(out, "a") as f:
+        # Problem-major order, so a partial run still has every condition for the problems it reached.
+        for prob in problems:
+            for cond, vec in vecs.items():
+                if (cond, prob["problem_id"]) in done:
+                    continue
+                with Steerer(model, scfg["layer"], vec) as st:
+                    for _, rows in generate_attempts(model, tok, mcfg, cfg["generation"], [prob]):
+                        for row in rows:
+                            row["condition"] = cond
+                            row["attempt_id"] = f"{cond}__{row['attempt_id']}"
+                            f.write(json.dumps(row) + "\n")
+                        n += len(rows)
+                if vec is not None and st.calls == 0:
+                    raise RuntimeError("steering hook never ran")
+                f.flush()
+    print(f"wrote {n} steered attempts")
 
 
 def stage_verify(cfg, args):
@@ -287,6 +324,7 @@ STAGES = {
     "report": stage_report,
     "sae": stage_sae,
     "sae_report": stage_sae_report,
+    "steer": stage_steer,
 }
 
 

@@ -1,0 +1,52 @@
+# Steering experiment (Llama-3.1-8B): add the "wrong proof" direction at layer 15 while sampling.
+# Direction: within-problem mean(failing) - mean(passing) of mean-pooled L15 activations from
+# llama_main, computed on a random half of the 122 mixed problems (65); tested on the other 57
+# (outputs/llama_steer/problems.jsonl, steer_split.json). Held-out within-problem AUROC of the
+# projection: 0.73. ||direction|| = 0.16; per-token residual norm at L15 is ~5-10, so strength 1
+# is ~10-20% of a token's residual and 3 is ~30-60%.
+
+run_name: llama_steer
+output_dir: outputs
+
+generation:
+  samples_per_problem: 8
+  temperature: 0.8          # same as llama_main
+  top_p: 0.95
+  max_new_tokens: 2048
+  batch_size: 4
+
+dafny:
+  binary: dafny
+  timeout_seconds: 120
+  verification_time_limit: 30
+
+steering:
+  layer: 15                 # residual stream after decoder block 15 (Llama Scope L15R)
+  vector_file: wrong_proof_vector_L15.npy
+  seed: 0                   # for the random-direction control
+  conditions:
+    - {name: none, kind: none}
+    - {name: toward_pass_1, kind: toward_pass, strength: 1.0}
+    - {name: toward_pass_3, kind: toward_pass, strength: 3.0}
+    - {name: toward_fail_1, kind: toward_fail, strength: 1.0}
+    - {name: toward_fail_3, kind: toward_fail, strength: 3.0}
+    - {name: random_3, kind: random, strength: 3.0}
+    # Added after the GPU test: at strength 3 outputs still read as normal attempts, so add a
+    # stronger level to get a dose range (chosen from text quality only, no pass rates seen).
+    - {name: toward_pass_8, kind: toward_pass, strength: 8.0}
+    - {name: toward_fail_8, kind: toward_fail, strength: 8.0}
+    - {name: random_8, kind: random, strength: 8.0}
+
+models:
+  # SAE model: Llama Scope SAEs are trained on the *base* model's residual stream.
+  llama:
+    hf_id: meta-llama/Llama-3.1-8B
+    chat: false             # base model: plain completion prompt
+    dtype: bfloat16
+    layers: [8, 15, 23]     # residual stream after these blocks (Llama Scope names these L8R, L15R, ...)
+    # Llama Scope SAEs for the same layers (8x width = 32,768 features), for questions 2-3
+    sae:
+      repo: OpenMOSS-Team/Llama3_1-8B-Base-LXR-8x
+      folder: "Llama3_1-8B-Base-L{layer}R-8x"
+      layers: [8, 15, 23]
+
