@@ -30,6 +30,11 @@ models:
     chat: false             # base model: plain completion prompt
     dtype: bfloat16
     layers: [8, 15, 23]     # residual stream after these blocks (Llama Scope names these L8R, L15R, ...)
+    # Llama Scope SAEs for the same layers (8x width = 32,768 features), for questions 2-3
+    sae:
+      repo: OpenMOSS-Team/Llama3_1-8B-Base-LXR-8x
+      folder: "Llama3_1-8B-Base-L{layer}R-8x"
+      layers: [8, 15, 23]
 
   # Strong model: probes and "wrong proof" vectors only (no SAEs).
   qwen:

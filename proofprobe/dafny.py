@@ -6,6 +6,8 @@ versions (3.x said "might not hold", 4.x says "could not be proved"), so the
 patterns below accept both.
 """
 import re
+import os
+import signal
 import subprocess
 import tempfile
 from pathlib import Path
@@ -74,6 +76,25 @@ def parse_output(output, returncode=None):
     return {"status": status, "reasons": reasons, "n_verified": n_verified, "n_errors": n_errors}
 
 
+def _kill_tree(pid):
+    """Kill a process, its process group, and all its descendants (Dafny's Z3 solvers)."""
+    todo, seen = [pid], []
+    while todo:
+        p = todo.pop()
+        seen.append(p)
+        kids = subprocess.run(["pgrep", "-P", str(p)], capture_output=True, text=True).stdout.split()
+        todo += [int(k) for k in kids]
+    for p in reversed(seen):  # children first
+        try:
+            os.kill(p, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
 def run_dafny(program, dcfg):
     """Write the program to a temp file, run `dafny verify`, and parse the result."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -86,11 +107,16 @@ def run_dafny(program, dcfg):
             str(dcfg["verification_time_limit"]),
             str(path),
         ]
+        # Own process group, so a timeout kills Dafny *and* its Z3 solver children.
+        # (subprocess.run's timeout only kills Dafny; orphaned Z3s kept running at 100% CPU.)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=dcfg["timeout_seconds"])
+            out, err = proc.communicate(timeout=dcfg["timeout_seconds"])
         except subprocess.TimeoutExpired:
+            _kill_tree(proc.pid)
+            proc.communicate()
             return {"status": "timeout", "reasons": [], "n_verified": None, "n_errors": None, "raw": ""}
-        raw = proc.stdout + proc.stderr
+        raw = out + err
         result = parse_output(raw, proc.returncode)
         result["raw"] = raw
         return result

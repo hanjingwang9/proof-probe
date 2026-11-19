@@ -5,12 +5,15 @@
     python -m proofprobe.pilot verify      --config configs/pilot.yaml --model llama
     python -m proofprobe.pilot activations --config configs/pilot.yaml --model llama
     python -m proofprobe.pilot report      --config configs/pilot.yaml --model llama
+    python -m proofprobe.pilot sae         --config configs/llama_main.yaml --model llama   # GPU, Llama only
+    python -m proofprobe.pilot sae_report  --config configs/llama_main.yaml --model llama
 
 Each stage reads the previous stage's files from outputs/<run_name>/ and writes
 its own, so stages can be rerun (or run on different machines) independently.
 """
 import argparse
 import json
+import os
 
 import numpy as np
 
@@ -73,15 +76,26 @@ def stage_verify(cfg, args):
             ],
         )
 
-    rows, seen = [], set()
-    for att in tqdm(attempts, desc="dafny"):
+    # Drop empty and exactly duplicated attempts (same problem, same program).
+    unique, seen = [], set()
+    for att in attempts:
+        key = (att["problem_id"], att["program"])
+        if att["program"] and key not in seen:
+            seen.add(key)
+            unique.append(att)
+
+    # Dafny calls are independent, so run several at once (PROOFPROBE_DAFNY_WORKERS, default 1).
+    # Keep this well under the CPU count: a starved Dafny can hit its time limit and be
+    # recorded as a timeout that wouldn't happen when run alone.
+    from concurrent.futures import ThreadPoolExecutor
+
+    workers = int(os.environ.get("PROOFPROBE_DAFNY_WORKERS", "1"))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(tqdm(pool.map(lambda a: run_dafny(a["program"], cfg["dafny"]), unique), total=len(unique), desc="dafny"))
+
+    rows = []
+    for att, result in zip(unique, results):
         program = att["program"]
-        # Drop empty and exactly duplicated attempts (same problem, same program).
-        key = (att["problem_id"], program)
-        if not program or key in seen:
-            continue
-        seen.add(key)
-        result = run_dafny(program, cfg["dafny"])
         rows.append(
             {
                 "attempt_id": att["attempt_id"],
@@ -115,13 +129,20 @@ def stage_activations(cfg, args):
 
 
 def stage_report(cfg, args):
-    from .report import baseline_check, signal_check, summarize, text_baseline_check
+    from .report import (
+        bag_of_words,
+        baseline_check,
+        load_results,
+        reason_check,
+        signal_check,
+        summarize,
+        text_baseline_check,
+        text_features,
+    )
 
     d = run_dir(cfg)
-    verified = read_jsonl(d / f"{args.model}_verified.jsonl")
-    trivial = {b["problem_id"] for b in read_jsonl(d / "problem_baseline.jsonl") if b["verifies_without_hints"]}
-    verified = [v for v in verified if v["problem_id"] not in trivial]
-    report = {"excluded_problems_that_verify_without_hints": sorted(trivial), "summary": summarize(verified)}
+    verified, info = load_results(d, args.model)
+    report = {**info, "summary": summarize(verified)}
 
     acts_path = d / f"{args.model}_activations.npz"
     if acts_path.exists():
@@ -153,9 +174,109 @@ def stage_report(cfg, args):
             [s["n_tokens"] for s in lp_rows],
         )
 
+        # Question 2: failure reasons, among failed attempts only.
+        failed = y == 1
+        feats, texts = zip(
+            *(text_features(originals[r["problem_id"]], programs[r["attempt_id"]], s["n_tokens"]) for r, s in zip(rows, lp_rows))
+        )
+        F_text = np.array(feats, dtype=np.float32)[failed]
+        T_text = np.array(texts, dtype=object)[failed]
+        reasons = [rows[i]["reasons"] for i in np.flatnonzero(failed)]
+        report["failure_reasons"] = {
+            key: reason_check(acts[key][idx][failed], reasons, groups[failed])
+            for key in acts.files
+            if key.startswith("mean_")
+        }
+        report["failure_reasons_text_baseline"] = reason_check(F_text, reasons, groups[failed], C=1.0)
+        report["failure_reasons_bag_of_words"] = reason_check(T_text, reasons, groups[failed], scorer=bag_of_words)
+
     out = d / f"{args.model}_report.json"
     out.write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))
+
+
+def _unique_attempts(d, model):
+    """Attempts with a program, minus exact duplicates (same rule as the verify stage, so ids match)."""
+    seen, keep = set(), []
+    for a in read_jsonl(d / f"{model}_attempts.jsonl"):
+        key = (a["problem_id"], a["program"])
+        if a["program"] and key not in seen:
+            seen.add(key)
+            keep.append(a)
+    return keep
+
+
+def stage_sae(cfg, args):
+    """GPU: SAE features per attempt (questions 2-3). Needs `sae:` under the model's config."""
+    from .models import load_model
+    from .sae import record_sae
+
+    d = run_dir(cfg)
+    mcfg = cfg["models"][args.model]
+    if "sae" not in mcfg:
+        raise SystemExit(f"no `sae:` section for model {args.model} in the config")
+    keep = _unique_attempts(d, args.model)
+
+    model, tok = load_model(mcfg)
+    arrays, token_rows, stats = record_sae(model, tok, mcfg, keep)
+    for L, arr in arrays.items():
+        np.savez(d / f"{args.model}_sae_L{L}.npz", **arr)
+    write_jsonl(d / f"{args.model}_tokens.jsonl", token_rows)
+    (d / f"{args.model}_sae_check.json").write_text(json.dumps(stats, indent=2))
+    print(json.dumps(stats, indent=2))
+    print(f"saved SAE features for {len(keep)} unique attempts")
+
+
+def stage_sae_report(cfg, args):
+    """CPU: which SAE features separate failing from passing attempts, and failure reasons."""
+    from .report import load_results, reasons_to_test
+    from .sae import load_feature_matrix
+    from .sae_analysis import rank_features, sae_probe, top_contexts
+
+    d = run_dir(cfg)
+    mcfg = cfg["models"][args.model]
+    rows, info = load_results(d, args.model)
+    rows = [v for v in rows if v["status"] in ("verified", "failed")]
+    ids = [r["attempt_id"] for r in rows]
+    y = np.array([int(r["status"] == "failed") for r in rows])
+    groups = np.array([r["problem_id"] for r in rows])
+    lp = {s["attempt_id"]: s["n_tokens"] for s in read_jsonl(d / f"{args.model}_logprobs.jsonl")}
+    n_tokens = np.array([lp.get(a, 0) for a in ids])
+    tokens = {t["attempt_id"]: t["tokens"] for t in read_jsonl(d / f"{args.model}_tokens.jsonl")}
+
+    failed = y == 1
+    reasons = [rows[i]["reasons"] for i in np.flatnonzero(failed)]
+    report = {"n_attempts": len(rows), "n_failed": int(failed.sum()), "excluded_prompt_example_copies": info["excluded_prompt_example_copies"], "check": json.loads((d / f"{args.model}_sae_check.json").read_text())}
+
+    for L in mcfg["sae"]["layers"]:
+        path = d / f"{args.model}_sae_L{L}.npz"
+        X, _ = load_feature_matrix(path, "mean", ids)
+        z = np.load(path)
+        res = {
+            # Question 3: failed (1) vs verified (0), within problem
+            "fail_vs_pass": rank_features(X, y, groups, n_tokens, layer=L),
+            "sae_probe": sae_probe(X, y, groups),
+            "reasons": {},
+        }
+        # Example contexts for the strongest features in each direction
+        for side in ("higher_in_positive", "higher_in_negative"):
+            for r in res["fail_vs_pass"].get(side, [])[:10]:
+                r["top_contexts"] = top_contexts(r["feature"], z, tokens, ids)
+        # Question 2: each failure reason vs. the other failures, within problem
+        Xf = X[np.flatnonzero(failed)]
+        for reason in reasons_to_test(reasons, groups[failed]):
+            yr = np.array([int(reason in rs) for rs in reasons])
+            res["reasons"][reason] = rank_features(Xf, yr, groups[failed], n_tokens[failed], top=10, layer=L)
+        report[f"L{L}"] = res
+
+    out = d / f"{args.model}_sae_report.json"
+    out.write_text(json.dumps(report, indent=2))
+    print(f"wrote {out}")
+    for L in mcfg["sae"]["layers"]:
+        r = report[f"L{L}"]
+        sp = r["sae_probe"]["dense_settings"]
+        print(f"L{L}: SAE probe AUROC {sp['auroc']} {sp['ci_95']} (within {sp['within_problem_auroc']}), "
+              f"features with q<0.05 (fail vs pass): {r['fail_vs_pass'].get('n_q_below_0.05')}")
 
 
 STAGES = {
@@ -164,6 +285,8 @@ STAGES = {
     "verify": stage_verify,
     "activations": stage_activations,
     "report": stage_report,
+    "sae": stage_sae,
+    "sae_report": stage_sae_report,
 }
 
 

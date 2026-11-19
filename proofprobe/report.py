@@ -43,6 +43,37 @@ def _rate(k, n):
     return {"k": k, "n": n, "rate": round(k / n, 4) if n else None, "wilson_95": wilson(k, n)}
 
 
+def load_results(d, model):
+    """Dafny results for the analysis: every unique attempt except
+
+    - problems that verify with no hints (they say nothing about the model's annotations)
+    - attempts that copied the prompt's worked example instead of attempting the problem
+
+    Cheat flags are recomputed with the current checks (the stored ones may be older).
+    Returns (rows, info) where info lists what was dropped.
+    """
+    from .cheats import cheat_flags, copied_prompt_example
+    from .io import read_jsonl
+
+    trivial = {b["problem_id"] for b in read_jsonl(d / "problem_baseline.jsonl") if b["verifies_without_hints"]}
+    originals = {p["problem_id"]: p["hints_removed"] for p in read_jsonl(d / "problems.jsonl")}
+    programs = {a["attempt_id"]: a["program"] for a in read_jsonl(d / f"{model}_attempts.jsonl")}
+    rows, copies = [], []
+    for v in read_jsonl(d / f"{model}_verified.jsonl"):
+        if v["problem_id"] in trivial:
+            continue
+        orig, prog = originals[v["problem_id"]], programs[v["attempt_id"]]
+        if copied_prompt_example(orig, prog):
+            copies.append({"attempt_id": v["attempt_id"], "status": v["status"]})
+            continue
+        rows.append({**v, "cheats": cheat_flags(orig, prog)})
+    info = {
+        "excluded_problems_that_verify_without_hints": sorted(trivial),
+        "excluded_prompt_example_copies": copies,
+    }
+    return rows, info
+
+
 def summarize(verified):
     """Counts that decide whether the pilot setup works."""
     by_problem = defaultdict(list)
@@ -167,6 +198,42 @@ def signal_check(X, y, groups):
     }
 
 
+REASON_MIN_ATTEMPTS = 30  # a failure reason needs this many failed attempts...
+REASON_MIN_PROBLEMS = 8  # ...spread over this many problems, to get a probe
+
+
+def reasons_to_test(reasons, groups):
+    """Failure reasons common enough to probe. reasons: one list of reasons per failed attempt."""
+    out = []
+    for r in sorted({x for rs in reasons for x in rs}):
+        has = np.array([r in rs for rs in reasons])
+        if has.sum() >= REASON_MIN_ATTEMPTS and len(set(groups[has])) >= REASON_MIN_PROBLEMS and (~has).sum() >= REASON_MIN_ATTEMPTS:
+            out.append(r)
+    return out
+
+
+def reason_check(X, reasons, groups, C=0.1, scorer=None):
+    """Question 2: among *failed* attempts, can a probe tell the failure reasons apart?
+
+    One probe per reason (this reason vs. the other failures). An attempt can have
+    several reasons. Same cross-validation by problem and the same scoring as the main
+    probe. Also used for the text-only baselines: text features as X (C=1.0), or the
+    added-lines texts as X with scorer=bag_of_words.
+    """
+    if scorer is None:
+        X = X.astype(np.float32)
+        scorer = _logreg(C=C)
+    out = {}
+    for r in reasons_to_test(reasons, groups):
+        y = np.array([int(r in rs) for rs in reasons])
+        out[r] = {
+            "n_with_reason": int(y.sum()),
+            "n_failed": int(len(y)),
+            "probe": _score_summary(y, _out_of_fold(X, y, groups, scorer), groups),
+        }
+    return out
+
+
 def baseline_check(y, groups, logprob_stats):
     """The model's own confidence: lower log-probability = more likely to fail."""
     mean_lp = np.array([s["mean_logprob"] for s in logprob_stats])
@@ -199,19 +266,20 @@ def text_features(original, program, n_tokens):
     return feats, text
 
 
-def text_baseline_check(y, groups, originals, programs, n_tokens):
-    """Classifiers that only see the attempt's text, never its activations."""
+def bag_of_words(texts_tr, ytr, texts_te):
+    """Text-only classifier: TF-IDF over unigrams + bigrams of Dafny tokens, logistic regression."""
     from sklearn.feature_extraction.text import TfidfVectorizer
     from sklearn.linear_model import LogisticRegression
 
+    vec = TfidfVectorizer(token_pattern=r"\w+|[^\w\s]", ngram_range=(1, 2), min_df=2)
+    clf = LogisticRegression(max_iter=2000, C=1.0).fit(vec.fit_transform(texts_tr), ytr)
+    return clf.decision_function(vec.transform(texts_te))
+
+
+def text_baseline_check(y, groups, originals, programs, n_tokens):
+    """Classifiers that only see the attempt's text, never its activations."""
     feats, texts = zip(*(text_features(o, p, n) for o, p, n in zip(originals, programs, n_tokens)))
     F = np.array(feats, dtype=np.float32)
-
-    def bag_of_words(texts_tr, ytr, texts_te):
-        vec = TfidfVectorizer(token_pattern=r"\w+|[^\w\s]", ngram_range=(1, 2), min_df=2)
-        clf = LogisticRegression(max_iter=2000, C=1.0).fit(vec.fit_transform(texts_tr), ytr)
-        return clf.decision_function(vec.transform(texts_te))
-
     T = np.array(texts, dtype=object)
     return {
         "length_and_counts": _score_summary(y, _out_of_fold(F, y, groups, _logreg(C=1.0)), groups),
