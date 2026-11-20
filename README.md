@@ -75,5 +75,4 @@ Then copy `outputs/<run_name>/qwen_*` back and run `verify` and `report` where D
 | `proofprobe/pilot.py` | Command-line entry point |
 
 ## TODO
-- Steering with the "wrong proof" vector
 - Per-token activations and the interactive proof viewer
