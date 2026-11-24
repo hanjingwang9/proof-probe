@@ -11,13 +11,23 @@ Do language models know when their proofs are wrong? This project looks inside o
 
 Models: **Llama-3.1-8B** (has pretrained SAEs from Llama Scope) and **Qwen3.8-27B** (stronger; probes and vectors only).
 
-## Current stage: pilot
+## Results (main runs)
 
-About 50 DafnyBench problems with 10 attempts each. The pilot answers:
+AUROC for predicting failure, across problems / within the same problem:
 
-- Are pass rates in a usable range? We need problems the model solves *sometimes* (roughly 20–80% of attempts), so passing and failing attempts can be compared on the same problem. If not, consider switching to Lean (miniF2F).
-- How often do passing attempts look like cheating?
-- Is there any signal at all (probe / vector AUROC vs. the log-probability baseline)?
+| | Probe | Model's confidence (log-prob) | Text (bag of words) |
+|---|---|---|---|
+| Llama-3.1-8B (layer 15) | 0.87 / 0.91 | 0.42 / 0.60 | 0.82 / 0.81 |
+| Qwen3.8-27B (layer 32) | 0.82 / 0.69 | 0.63 / 0.70 | 0.79 / 0.55 |
+
+1. **Failure:** the probe beats the model's confidence on Llama (Qwen within problem: a tie). It beats the text baseline mainly *within* a problem (+0.10 Llama, +0.14 Qwen).
+2. **Failure reasons:** within a problem, the probe beats the text baseline for the common reasons on both models; across problems they tie.
+3. **SAE features (Llama only):** only 10 of 286 top features are explained by how often one token appears. Hand-reading 15 features: 9 are clear, mostly anchored at the place an error would occur (e.g. array indexing for out-of-range errors). Neuronpedia labels rarely fit Dafny.
+4. **Cheating:** each passing attempt is re-verified on the unchanged original program. Cheat rate is 1.6% (Llama) and 0.4% (Qwen), all reviewed by hand.
+
+**Steering** Llama along the "wrong proof" direction (layer 15, strength 3) lowers the pass rate from 0.20 to 0.07, and by 0.08 more than a random direction. Steering toward "pass" does no better than random.
+
+Figures and tables: `scripts/make_figures.py`.
 
 ## Setup
 
@@ -42,9 +52,14 @@ python -m proofprobe.pilot generate    --model llama
 python -m proofprobe.pilot verify      --model llama   # runs Dafny, labels reasons and cheat flags
 python -m proofprobe.pilot activations --model llama
 python -m proofprobe.pilot report      --model llama
+python -m proofprobe.pilot sae         --model llama   # Llama Scope features (GPU)
+python -m proofprobe.pilot sae_report  --model llama
+python -m proofprobe.pilot steer       --model llama --config configs/llama_steer.yaml   # GPU
 ```
 
-Swap `--model qwen` for the strong model. The report (`outputs/pilot/<model>_report.json`) has pass rates, failure reasons, cheat flags, and probe / vector / baseline AUROCs per layer.
+Swap `--model qwen` for the strong model, and `--config configs/llama_main.yaml` (or `qwen_main.yaml`) for the main runs. The report (`outputs/<run>/<model>_report.json`) has pass rates, failure reasons, cheat flags, and probe / vector / baseline AUROCs per layer.
+
+Follow-up analyses are in `scripts/`: `compare_probe_text.py`, `compare_reasons.py` (probe vs. text), `check_cheats.py` + `make_cheat_sheet.py` (cheat check and review sheets), `feature_syntax_check.py` + `feature_examples.py` (SAE features), `make_steer_vector.py` + `steer_analysis.py` (steering), `make_figures.py`.
 
 
 `scripts/gpu_job.sh` runs generation and then activations. For example, Qwen on two 48 GB GPUs:
@@ -64,14 +79,16 @@ Then copy `outputs/<run_name>/qwen_*` back and run `verify` and `report` where D
 
 | File | What it does |
 |---|---|
-| `configs/pilot.yaml` | Every setting: problems, sampling, Dafny limits, models, layers |
+| `configs/*.yaml` | Every setting: problems, sampling, Dafny limits, models, layers (`pilot`, `*_main`, `llama_steer`) |
 | `proofprobe/data.py` | Selects problems from DafnyBench |
 | `proofprobe/prompts.py` | Prompts and extracting the program from a reply |
 | `proofprobe/generate.py` | Samples attempts |
 | `proofprobe/dafny.py` | Runs Dafny; labels each attempt verified / failed / malformed / timeout, with failure reasons |
-| `proofprobe/cheats.py` | Flags attempts that edit the original program or add `assume`, `{:verify false}` or new `requires` |
+| `proofprobe/cheats.py` | Flags edits to the original program, `assume`, `{:verify false}`, new `requires`; rebuilds an attempt on the original for re-verification |
 | `proofprobe/activations.py` | Saves activations and token log-probabilities per attempt |
-| `proofprobe/report.py` | Pilot summary and first signal check |
+| `proofprobe/report.py` | Summary, probes, baselines, paired bootstrap tests |
+| `proofprobe/sae.py`, `sae_analysis.py` | Llama Scope SAE features and feature ranking |
+| `proofprobe/steer.py` | Adds a steering vector to one layer during generation |
 | `proofprobe/pilot.py` | Command-line entry point |
 
 ## TODO
