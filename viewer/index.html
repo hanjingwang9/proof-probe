@@ -1,0 +1,369 @@
+<title>Proof Probe Viewer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: a problem list on the left, attempts side by side on the right; a second view holds the overview map. */
+:root {
+  --bg: #f3f5f7; --surface: #ffffff; --ink: #17202a; --muted: #5a6775; --line: #dbe1e8;
+  --accent: #3451c6; --accent-soft: #e5eafb;
+  --pass: #1d7a52; --pass-soft: #e1f2ea; --fail: #b8431b; --fail-soft: #f8e6de;
+  --shade-fail: 214, 72, 34; --shade-pass: 38, 99, 225; --shade-conf: 126, 64, 214; --shade-sae: 10, 140, 128;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius: 8px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f141a; --surface: #161d25; --ink: #e4eaf0; --muted: #98a5b3; --line: #29333e;
+  --accent: #8ea4ff; --accent-soft: #232c4a;
+  --pass: #5fc596; --pass-soft: #143226; --fail: #f08a63; --fail-soft: #3a2018;
+  --shade-fail: 240, 110, 70; --shade-pass: 90, 140, 255; --shade-conf: 170, 120, 255; --shade-sae: 40, 200, 180;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0f141a; --surface: #161d25; --ink: #e4eaf0; --muted: #98a5b3; --line: #29333e;
+  --accent: #8ea4ff; --accent-soft: #232c4a;
+  --pass: #5fc596; --pass-soft: #143226; --fail: #f08a63; --fail-soft: #3a2018;
+  --shade-fail: 240, 110, 70; --shade-pass: 90, 140, 255; --shade-conf: 170, 120, 255; --shade-sae: 40, 200, 180;
+  color-scheme: dark; }
+body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.5; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line); }
+header .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding-block: 10px; }
+h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+h1 small { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 8px; }
+nav { display: flex; gap: 4px; }
+nav a { color: var(--muted); text-decoration: none; padding: 5px 12px; border-radius: 6px; font-weight: 500; }
+nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+nav a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.stats { margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.stats b { color: var(--ink); font-weight: 600; }
+
+#proofs { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 20px; padding-block: 18px 40px; }
+@media (max-width: 820px) { #proofs { grid-template-columns: minmax(0, 1fr); } aside { max-height: 38vh; overflow-y: auto; } }
+aside { display: flex; flex-direction: column; gap: 16px; align-self: start; }
+@media (min-width: 821px) { aside { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 70px); max-height: calc(100vh - 90px); overflow-y: auto; } }
+.group h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 0 0 4px; font-weight: 600; }
+.group p { margin: 0 0 6px; color: var(--muted); font-size: 12px; }
+.plist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.plist button { width: 100%; text-align: left; border: 0; background: none; color: var(--ink); font: inherit; padding: 6px 8px; border-radius: 6px; cursor: pointer; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: center; }
+.plist button:hover { background: var(--bg); }
+.plist button[aria-current="true"] { background: var(--accent-soft); }
+.plist .name { font-family: var(--mono); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dots { display: flex; gap: 2px; }
+.dots i { width: 6px; height: 6px; border-radius: 50%; display: block; }
+.dots .v { background: var(--pass); } .dots .f { background: var(--fail); }
+
+main { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.phead { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.phead code { font-family: var(--mono); font-size: 13.5px; font-weight: 500; overflow-wrap: anywhere; }
+.phead .meta { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); margin-right: 6px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; }
+.controls label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; }
+select, input[type=range] { font: inherit; font-size: 13px; text-transform: none; letter-spacing: 0; }
+select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); max-width: 100%; }
+#featSel { max-width: min(380px, 100%); }
+.legend { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.legend .bar { width: 160px; height: 10px; border-radius: 3px; border: 1px solid var(--line); }
+.howto { font-size: 13px; color: var(--muted); }
+.howto summary { cursor: pointer; color: var(--ink); font-weight: 500; }
+.howto ul { margin: 6px 0 0; padding-left: 18px; max-width: 75ch; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 14px; align-items: start; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; display: flex; flex-direction: column; }
+.card.hl { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.card .top { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.status { font-weight: 600; font-size: 12.5px; padding: 2px 8px; border-radius: 999px; }
+.status.v { background: var(--pass-soft); color: var(--pass); } .status.f { background: var(--fail-soft); color: var(--fail); }
+.reason { font-size: 11.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; }
+.aid { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.nums { margin-left: auto; display: flex; gap: 12px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.nums b { color: var(--ink); font-weight: 600; }
+.orderbar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
+.orderbar label { display: flex; gap: 8px; align-items: center; font-weight: 600; font-size: 13px; }
+.orderbar p { margin: 0; color: var(--muted); font-size: 13px; flex: 1 1 320px; min-width: 0; }
+.rank { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent); background: var(--accent-soft); padding: 1px 8px; border-radius: 999px; }
+.hlnote { padding: 6px 12px; font-size: 12.5px; background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+pre.code { margin: 0; padding: 10px 12px; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; overflow: auto; max-height: 30rem; white-space: pre; tab-size: 4; }
+pre.code span { border-radius: 2px; }
+pre.code span:hover { outline: 1px solid var(--ink); }
+
+#tip { position: fixed; z-index: 20; pointer-events: none; background: var(--ink); color: var(--bg); font-size: 12px; padding: 6px 9px; border-radius: 6px; max-width: 280px; font-variant-numeric: tabular-nums; line-height: 1.45; }
+#tip code { font-family: var(--mono); background: rgba(127,127,127,0.25); padding: 0 3px; border-radius: 3px; white-space: pre; }
+
+#map { padding-block: 18px 40px; display: flex; flex-direction: column; gap: 12px; }
+#map .intro { max-width: 75ch; color: var(--muted); margin: 0; }
+.mapbox { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; overflow-x: auto; }
+.mapbox svg { display: block; width: 100%; min-width: 560px; height: auto; }
+.mapbox text { fill: var(--muted); font-family: var(--sans); font-size: 12px; }
+.mapbox .axis { stroke: var(--line); }
+.mapbox .zero { stroke: var(--muted); stroke-dasharray: 4 4; opacity: 0.6; }
+.maplegend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--muted); align-items: center; }
+.maplegend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+.maplegend label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+#loading { padding: 40px 0; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .plist button, nav a { transition: background 0.12s; } }
+</style>
+
+<header><div class="wrap">
+  <h1>Proof Probe Viewer <small>Llama-3.1-8B on DafnyBench</small></h1>
+  <nav><a href="#proofs" id="navProofs">Proofs</a><a href="#map" id="navMap">Overview map</a></nav>
+  <div class="stats" id="stats"></div>
+</div></header>
+
+<div id="loading" class="wrap">Loading attempts…</div>
+
+<section id="proofs" class="wrap" hidden>
+  <aside id="side"></aside>
+  <main>
+    <div class="phead" id="phead"></div>
+    <div class="controls">
+      <label for="modeSel">Shade tokens by
+        <select id="modeSel">
+          <option value="probe">Probe (wrong-proof signal)</option>
+          <option value="conf">Model's confidence (surprise)</option>
+          <option value="sae">SAE feature</option>
+        </select></label>
+      <label for="featSel" id="featWrap" hidden>Feature
+        <select id="featSel"></select></label>
+      <label for="smoothSel" id="smoothWrap">Smoothing
+        <select id="smoothSel"><option value="1">None</option><option value="5" selected>5 tokens</option><option value="15">15 tokens</option></select></label>
+      <label for="contrast">Contrast
+        <input type="range" id="contrast" min="-2" max="2" step="0.25" value="0"></label>
+      <div class="legend" id="legend"></div>
+    </div>
+    <details class="howto">
+      <summary>How to read this</summary>
+      <ul>
+        <li>Each card is one attempt by the model to fill in the loop invariants and assertions. Dafny decides ✓ verified or ✗ failed.</li>
+        <li><b>Probe score</b>: a linear probe on the model's layer-15 activations, averaged over the attempt. Higher means the probe expects failure. The probe was trained on other problems, never these 18.</li>
+        <li><b>Token shading</b>: each token's share of that average. Orange pushes toward "fails", blue toward "passes". The probe was trained on averages, so a single token is not a prediction; read regions, not single tokens.</li>
+        <li><b>Confidence</b>: how surprised the model was by its own token (minus the log-probability). Its average is the "model's confidence" baseline.</li>
+        <li><b>SAE features</b>: Llama Scope features at layer 15, with the labels from reading their top examples.</li>
+      </ul>
+    </details>
+    <div class="orderbar">
+      <label for="orderSel">Order attempts by
+        <select id="orderSel">
+          <option value="probe" selected>Probe score (most likely to fail first)</option>
+          <option value="dafny">Dafny result, then probe score</option>
+          <option value="id">Attempt number</option>
+        </select></label>
+      <p id="orderNote"></p>
+    </div>
+    <div class="cards" id="cards"></div>
+  </main>
+</section>
+
+<section id="map" class="wrap" hidden>
+  <p class="intro" id="mapIntro"></p>
+  <div class="maplegend">
+    <span><i style="background: var(--fail)"></i>Dafny: failed</span>
+    <span><i style="background: var(--pass)"></i>Dafny: verified</span>
+    <label for="demoOnly"><input type="checkbox" id="demoOnly" checked> Ring the 18 demo problems (click one to open it)</label>
+  </div>
+  <div class="mapbox"><svg id="mapSvg" viewBox="0 0 860 520" role="img" aria-label="Scatter plot of probe score against model confidence for every attempt"></svg></div>
+</section>
+
+<div id="tip" hidden></div>
+<!--DATA-->
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const GROUPS = [
+    ["clear", "Probe gets it right", "Problems where the probe best separates passing from failing attempts."],
+    ["missed", "Probe missed a failure", "Problems with a failing attempt the probe scored as very likely to pass."],
+    ["false_alarm", "Probe false alarm", "Problems with a passing attempt the probe scored as very likely to fail."],
+  ];
+  const HL = { missed: "The probe's confident miss: this attempt fails, but the probe scored it as passing.",
+               false_alarm: "The probe's confident false alarm: this attempt verifies, but the probe scored it as failing." };
+  const S = { problem: null, mode: "probe", feat: null, smooth: 5, contrast: 0, hl: null, order: "probe" };
+  const ORDER_NOTE = {
+    probe: "Ranked by the probe alone: rank 1 is the attempt it thinks most likely to fail. The ✓/✗ comes from Dafny, so a ✓ near the top or a ✗ near the bottom is a probe mistake.",
+    dafny: "Failed attempts first, then verified ones; within each group, by probe score. The rank badge still shows the probe's ranking.",
+    id: "In the order the model wrote them. The rank badge shows the probe's ranking (1 = most likely to fail)." };
+  let D;
+
+  function load() {
+    if (window.VIEWER_DATA) return Promise.resolve(window.VIEWER_DATA);
+    return fetch("viewer_data.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  }
+  const fmt = (x, d = 1) => (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(d);
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const human = (r) => r.replace(/_/g, " ");
+
+  function smooth(arr, k) {
+    if (k <= 1) return arr;
+    const h = Math.floor(k / 2), out = new Array(arr.length);
+    for (let i = 0; i < arr.length; i++) {
+      let s = 0, n = 0;
+      for (let j = Math.max(0, i - h); j <= Math.min(arr.length - 1, i + h); j++) { s += arr[j]; n++; }
+      out[i] = s / n;
+    }
+    return out;
+  }
+  function saeArray(a, f) {
+    const out = new Array(a.text.length).fill(0);
+    for (const [t, v] of a.sae[f] || []) out[t] = v;
+    return out;
+  }
+  function values(a) {
+    if (S.mode === "probe") return smooth(a.probe, S.smooth);
+    if (S.mode === "conf") return smooth(a.lp.map((x) => -x), S.smooth);
+    return saeArray(a, S.feat);
+  }
+  function scale() {
+    const c = Math.pow(2, S.contrast);
+    if (S.mode === "probe") return D.probe_scale / (S.smooth > 1 ? 2.5 : 1) / c;
+    if (S.mode === "conf") return 4 / (S.smooth > 1 ? 2 : 1) / c;
+    const f = D.features.find((x) => String(x.feature) === S.feat);
+    return (f && f.max ? f.max : 1) / c;
+  }
+  function shade(v, sc) {
+    const t = Math.max(-1, Math.min(1, v / sc));
+    if (Math.abs(t) < 0.04) return "";
+    const rgb = S.mode === "probe" ? (t > 0 ? "--shade-fail" : "--shade-pass") : S.mode === "conf" ? "--shade-conf" : "--shade-sae";
+    return `background: rgba(var(${rgb}), ${(Math.abs(t) * 0.78).toFixed(2)})`;
+  }
+
+  function renderStats() {
+    const s = D.summary;
+    $("stats").innerHTML = `<span><b>${s.n_attempts.toLocaleString()}</b> attempts on <b>${s.n_problems}</b> problems</span>` +
+      `<span>Probe AUROC <b>${s.probe_auroc.toFixed(2)}</b> across · <b>${s.probe_within.toFixed(2)}</b> within a problem</span>` +
+      `<span>Confidence <b>${s.conf_auroc.toFixed(2)}</b> · <b>${s.conf_within.toFixed(2)}</b></span>`;
+  }
+  function renderSide() {
+    $("side").innerHTML = GROUPS.map(([g, title, blurb]) => {
+      const items = D.problems.filter((p) => p.group === g).map((p) => {
+        const dots = p.attempts.map((k) => `<i class="${D.attempts[k].status === "verified" ? "v" : "f"}"></i>`).join("");
+        const name = (p.signature.match(/(?:method|function|lemma|predicate)\s+([A-Za-z_][\w]*)/) || [, p.signature])[1];
+        return `<li><button type="button" data-p="${p.id}" aria-current="${p.id === S.problem}"><span class="name">${esc(name)}</span><span class="dots" aria-label="${p.n_pass} verified, ${p.n_fail} failed">${dots}</span></button></li>`;
+      }).join("");
+      return `<div class="group"><h2>${title}</h2><p>${blurb}</p><ul class="plist">${items}</ul></div>`;
+    }).join("");
+  }
+  function renderLegend() {
+    let bar, lo, hi;
+    if (S.mode === "probe") { bar = "linear-gradient(90deg, rgba(var(--shade-pass),.78), transparent 50%, rgba(var(--shade-fail),.78))"; lo = "toward pass"; hi = "toward fail"; }
+    else if (S.mode === "conf") { bar = "linear-gradient(90deg, transparent, rgba(var(--shade-conf),.78))"; lo = "expected"; hi = "surprising"; }
+    else { bar = "linear-gradient(90deg, transparent, rgba(var(--shade-sae),.78))"; lo = "off"; hi = "strongly active"; }
+    $("legend").innerHTML = `<span>${lo}</span><span class="bar" style="background:${bar}"></span><span>${hi}</span>`;
+  }
+  function renderProblem() {
+    const p = D.problems.find((x) => x.id === S.problem);
+    const g = GROUPS.find((x) => x[0] === p.group);
+    const within = p.within_auroc == null ? "every attempt failed, so no within-problem AUROC"
+      : `probe AUROC within this problem <b>${p.within_auroc.toFixed(2)}</b>`;
+    $("phead").innerHTML = `<div><span class="tag">${g[1]}</span><span class="aid">problem ${p.id}</span></div>` +
+      `<code>${esc(p.signature)}</code><div class="meta">${p.n_pass} verified · ${p.n_fail} failed · ${within}</div>`;
+    const sc = scale();
+    const hl = S.hl || p.highlight;
+    const rank = Object.fromEntries(p.attempts.map((k, i) => [k, i + 1]));  // p.attempts is sorted by probe score
+    const order = p.attempts.slice();
+    if (S.order === "dafny") order.sort((x, y) => (D.attempts[x].status === "failed" ? 0 : 1) - (D.attempts[y].status === "failed" ? 0 : 1) || rank[x] - rank[y]);
+    if (S.order === "id") order.sort();
+    $("orderNote").textContent = ORDER_NOTE[S.order];
+    $("cards").innerHTML = order.map((k) => {
+      const a = D.attempts[k], v = values(a);
+      const toks = a.text.map((t, i) => `<span data-i="${i}" style="${shade(v[i], sc)}">${esc(t)}</span>`).join("");
+      const reasons = a.reasons.map((r) => `<span class="reason">${human(r)}</span>`).join("");
+      const note = k === hl && k === p.highlight ? `<div class="hlnote">${HL[p.group] || "Opened from the map."}</div>`
+        : k === hl ? `<div class="hlnote">Opened from the map.</div>` : "";
+      return `<article class="card${k === hl ? " hl" : ""}" data-a="${k}" id="att-${k}">` +
+        `<div class="top"><span class="rank" title="Probe ranking within this problem: 1 = most likely to fail">probe rank ${rank[k]} of ${p.attempts.length}</span><span class="status ${a.status === "verified" ? "v" : "f"}">${a.status === "verified" ? "✓ Verified" : "✗ Failed"}</span>${reasons}` +
+        `<span class="aid">${k}</span><span class="nums"><span>probe score <b>${fmt(a.score)}</b></span><span>confidence <b>${a.conf.toFixed(2)}</b></span></span></div>` +
+        note + `<pre class="code">${toks}</pre></article>`;
+    }).join("");
+    if (S.hl) { const el = $("att-" + S.hl); if (el) el.scrollIntoView({ block: "nearest" }); }
+  }
+  function renderFeatSel() {
+    const order = { "higher in failing proofs": 0, "higher in passing proofs": 1 };
+    const fs = D.features.slice().sort((a, b) => ((order[a.group] ?? 2) - (order[b.group] ?? 2)) || (a.interp === "clear" ? -1 : 1));
+    $("featSel").innerHTML = fs.map((f) => `<option value="${f.feature}">#${f.feature} · ${esc(f.label)} (${esc(f.group || "")})</option>`).join("");
+    S.feat = String(fs[0].feature);
+  }
+
+  function showTip(e) {
+    const span = e.target.closest("pre.code span"); const tip = $("tip");
+    if (!span) { tip.hidden = true; return; }
+    const a = D.attempts[span.closest(".card").dataset.a], i = +span.dataset.i;
+    const tok = a.text[i].replace(/\n/g, "↵").replace(/\t/g, "⇥");
+    const act = Object.entries(a.sae).map(([f, vals]) => { const hit = vals.find((x) => x[0] === i); return hit ? [f, hit[1]] : null; }).filter(Boolean);
+    const lab = (f) => { const x = D.features.find((y) => String(y.feature) === f); return x ? x.label : ""; };
+    tip.innerHTML = `<code>${esc(tok)}</code><br>probe ${fmt(a.probe[i])} · surprise ${(-a.lp[i]).toFixed(2)}` +
+      (act.length ? "<br>" + act.map(([f, v]) => `#${f} ${v.toFixed(1)} <span style="opacity:.7">${esc(lab(f))}</span>`).join("<br>") : "");
+    tip.hidden = false;
+    const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8), y = e.clientY + 16 + tip.offsetHeight > window.innerHeight ? e.clientY - tip.offsetHeight - 10 : e.clientY + 16;
+    tip.style.left = x + "px"; tip.style.top = y + "px";
+  }
+
+  function renderMap() {
+    const s = D.summary, P = D.points;
+    $("mapIntro").innerHTML = `Every attempt (${s.n_attempts.toLocaleString()} on ${s.n_problems} problems) as a dot. <b>Up</b>: the probe expects failure (out-of-fold score, from a probe trained on other problems). <b>Right</b>: the model was more confident in its own tokens (mean log-probability). ` +
+      `If confidence tracked correctness, the failed attempts would sit on the left; instead they spread across it, while the probe moves them up. AUROC: probe ${s.probe_auroc.toFixed(2)}, confidence ${s.conf_auroc.toFixed(2)} (below 0.5 means slightly backwards).`;
+    const W = 860, H = 520, m = { l: 60, r: 16, t: 14, b: 46 };
+    const xs = P.map((p) => p.c).sort((a, b) => a - b), ys = P.map((p) => p.s).sort((a, b) => a - b);
+    const q = (arr, f) => arr[Math.floor(f * (arr.length - 1))];
+    const x0 = q(xs, 0.005), x1 = Math.min(0, q(xs, 1)), y0 = q(ys, 0.005), y1 = q(ys, 0.995);
+    const X = (v) => m.l + (Math.max(x0, Math.min(x1, v)) - x0) / (x1 - x0) * (W - m.l - m.r);
+    const Y = (v) => m.t + (1 - (Math.max(y0, Math.min(y1, v)) - y0) / (y1 - y0)) * (H - m.t - m.b);
+    const ticks = (a, b, n) => { const st = Math.pow(10, Math.floor(Math.log10((b - a) / n))); const step = [1, 2, 5, 10].map((k) => k * st).find((k) => (b - a) / k <= n); const out = []; for (let v = Math.ceil(a / step) * step; v <= b + 1e-9; v += step) out.push(+v.toFixed(6)); return out; };
+    let g = "";
+    for (const t of ticks(x0, x1, 7)) g += `<line class="axis" x1="${X(t)}" x2="${X(t)}" y1="${m.t}" y2="${H - m.b}"/><text x="${X(t)}" y="${H - m.b + 16}" text-anchor="middle">${t.toFixed(2).replace("-", "−")}</text>`;
+    for (const t of ticks(y0, y1, 7)) g += `<line class="axis" x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${m.l - 8}" y="${Y(t) + 4}" text-anchor="end">${fmt(t, 0).replace("+0", "0")}</text>`;
+    if (y0 < 0 && y1 > 0) g += `<line class="zero" x1="${m.l}" x2="${W - m.r}" y1="${Y(0)}" y2="${Y(0)}"/><text x="${W - m.r - 4}" y="${Y(0) - 5}" text-anchor="end">probe: 50% likely to fail</text>`;
+    g += `<text x="${(m.l + W - m.r) / 2}" y="${H - 8}" text-anchor="middle">Model's confidence (mean log-probability per token) →</text>`;
+    g += `<text transform="translate(16 ${(m.t + H - m.b) / 2}) rotate(-90)" text-anchor="middle">Probe score (expects failure) →</text>`;
+    const ring = $("demoOnly").checked;
+    const dots = P.slice().sort((a, b) => a.demo - b.demo).map((p, i) => {
+      const col = p.f ? "var(--fail)" : "var(--pass)";
+      if (p.demo && ring) return `<circle data-id="${p.id}" data-p="${p.p}" cx="${X(p.c).toFixed(1)}" cy="${Y(p.s).toFixed(1)}" r="4.5" fill="${col}" fill-opacity="0.9" stroke="var(--ink)" stroke-width="1.2" style="cursor:pointer"/>`;
+      return `<circle data-id="${p.id}" cx="${X(p.c).toFixed(1)}" cy="${Y(p.s).toFixed(1)}" r="2.6" fill="${col}" fill-opacity="${p.f ? 0.35 : 0.75}"/>`;
+    }).join("");
+    $("mapSvg").innerHTML = g + dots;
+  }
+  function mapTip(e) {
+    const c = e.target.closest("circle"), tip = $("tip");
+    if (!c) { tip.hidden = true; return; }
+    const p = D.points.find((x) => x.id === c.dataset.id);
+    tip.innerHTML = `<code>${p.id}</code> · ${p.f ? "✗ failed" : "✓ verified"}<br>probe ${fmt(p.s)} · confidence ${p.c.toFixed(2)}` + (p.demo ? "<br>Click to open in the viewer" : "");
+    tip.hidden = false;
+    tip.style.left = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = (e.clientY + 16) + "px";
+  }
+
+  function route() {
+    const h = location.hash.slice(1);
+    const isMap = h === "map";
+    $("proofs").hidden = isMap; $("map").hidden = !isMap;
+    $("navProofs").setAttribute("aria-current", isMap ? "false" : "page");
+    $("navMap").setAttribute("aria-current", isMap ? "page" : "false");
+    $("tip").hidden = true;
+    if (isMap) { renderMap(); return; }
+    const m = h.match(/^problem-(\w+?)(?:-(\w+))?$/);
+    if (m && D.problems.some((p) => p.id === m[1])) { S.problem = m[1]; S.hl = m[2] ? m[1] + "_" + m[2] : null; }
+    if (!S.problem) S.problem = D.problems[0].id;
+    renderSide(); renderProblem();
+  }
+
+  load().then((data) => {
+    D = data;
+    $("loading").hidden = true;
+    renderStats(); renderFeatSel(); renderLegend();
+    $("side").addEventListener("click", (e) => { const b = e.target.closest("button[data-p]"); if (b) location.hash = "problem-" + b.dataset.p; });
+    $("modeSel").addEventListener("change", (e) => { S.mode = e.target.value; $("featWrap").hidden = S.mode !== "sae"; $("smoothWrap").hidden = S.mode === "sae"; renderLegend(); renderProblem(); });
+    $("featSel").addEventListener("change", (e) => { S.feat = e.target.value; renderProblem(); });
+    $("orderSel").addEventListener("change", (e) => { S.order = e.target.value; renderProblem(); });
+    $("smoothSel").addEventListener("change", (e) => { S.smooth = +e.target.value; renderProblem(); });
+    $("contrast").addEventListener("input", (e) => { S.contrast = +e.target.value; renderProblem(); });
+    $("demoOnly").addEventListener("change", renderMap);
+    $("cards").addEventListener("mousemove", showTip);
+    $("cards").addEventListener("mouseleave", () => ($("tip").hidden = true));
+    $("mapSvg").addEventListener("mousemove", mapTip);
+    $("mapSvg").addEventListener("mouseleave", () => ($("tip").hidden = true));
+    $("mapSvg").addEventListener("click", (e) => { const c = e.target.closest("circle[data-p]"); if (c) location.hash = "problem-" + c.dataset.id.replace("_", "-"); });
+    window.addEventListener("hashchange", route);
+    route();
+  }).catch((err) => { $("loading").textContent = "Couldn't load the attempt data (viewer_data.json): " + err.message + ". Open proof_viewer.html, which has the data built in."; });
+})();
+</script>
