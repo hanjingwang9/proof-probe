@@ -18,6 +18,12 @@ def test_steering_vectors_directions_and_strengths():
     assert abs(out["r"] @ out["f"]) < 4.0  # not the same direction
 
 
+def test_steering_vectors_file_kind_uses_own_direction():
+    conds = [{"name": "post_3", "kind": "file", "vector_file": "a.npy", "strength": 3.0}]
+    out = steering_vectors(np.ones(4), conds, 4, extra={"a.npy": np.array([0.0, 0.0, 2.0, 0.0])})
+    assert np.allclose(out["post_3"], [0, 0, 3.0, 0])
+
+
 def test_steerer_adds_vector_to_block_output():
     import torch
 

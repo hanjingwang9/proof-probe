@@ -14,7 +14,11 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 SURFACE, INK, INK2, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
 BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
-RUNS = [("Llama-3.1-8B", "llama_main", "llama", "mean_L15"), ("Qwen3.8-27B", "qwen_main", "qwen", "mean_L32")]
+# Main probe = the feature chosen by nested cross-validation (scripts/nested_layer_cv.py); it picked the
+# same feature in every fold, so its scores equal that feature's out-of-fold scores in the report.
+# HAND_FIXED = the layer fixed by hand before the nested check (kept as a robustness row in tables.md).
+RUNS = [("Llama-3.1-8B", "llama_main", "llama", "mean_L15"), ("Qwen3.8-27B", "qwen_main", "qwen", "mean_L48")]
+HAND_FIXED = {"llama": "mean_L15", "qwen": "mean_L32"}
 
 plt.rcParams.update({
     "figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE,
@@ -31,12 +35,14 @@ def load(run, model, name):
 
 def q1(out):
     """Dot plot: AUROC of probe / model confidence / bag of words, across and within problems."""
-    methods = [("Probe (pre-registered layer)", BLUE), ("Model's own confidence", ORANGE), ("Text: bag of words", AQUA)]
+    methods = [("Probe (layer chosen by nested CV)", BLUE), ("Model's own confidence", ORANGE), ("Text: bag of words", AQUA)]
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), sharey=True)
     rows, labels = [], []
     for title, run, model, feat in RUNS:
         r = load(run, model, "report")
-        vals = [r["signal"][feat]["probe"], r["baseline"]["neg_mean_logprob"], r["text_baseline"]["bag_of_words_added_lines"]]
+        nested = load(run, model, "nested_layer_cv")
+        assert set(nested["times_chosen"]) == {feat}, nested["times_chosen"]
+        vals = [nested["nested"], r["baseline"]["neg_mean_logprob"], r["text_baseline"]["bag_of_words_added_lines"]]
         rows.append(vals)
         labels.append(title)
     for ax, (key, ci_key, panel) in zip(axes, [("auroc", "ci_95", "Across problems"),
@@ -50,8 +56,8 @@ def q1(out):
                 ax.plot([lo, hi], [y, y], color=color, lw=2, solid_capstyle="round")
                 ax.plot(v[key], y, "o", ms=8, color=color, mec=SURFACE, mew=1.5,
                         label=mname if gi == 0 else None)
-                if v[key] < 0.5:  # keep the label off the chance line
-                    ax.text(lo - 0.012, y, f"{v[key]:.2f}", va="center", ha="right", fontsize=9, color=INK2)
+                if v[key] < 0.5:  # above the dot: right of the CI hits the chance line, left hits the axis labels
+                    ax.text(v[key], y - 0.1, f"{v[key]:.2f}", va="bottom", ha="center", fontsize=9, color=INK2)
                 else:
                     ax.text(hi + 0.012, y, f"{v[key]:.2f}", va="center", fontsize=9, color=INK2)
         ax.set_xlim(0.35, 1.0)
@@ -110,7 +116,9 @@ def q2(out):
     """Forest plot: probe minus bag-of-words AUROC per failure reason, within and across problems."""
     fig, axes = plt.subplots(1, 2, figsize=(13, 5.2), sharex=True)
     for ax, (title, run, model, feat) in zip(axes, RUNS):
-        res = load(run, model, "reasons_paired")["reasons"]
+        rp = load(run, model, "reasons_paired")
+        assert rp["feature"] == feat, (rp["feature"], feat)  # Q2 uses the same probe feature as Q1
+        res = rp["reasons"]
         names = [k for k in res if k != "other"]
         names.sort(key=lambda k: -res[k]["n_with_reason"])
         ax.axvline(0, color=INK2, lw=1)
@@ -140,7 +148,12 @@ def tables(out):
               "| Model | Method | Across problems | Within problem |", "|---|---|---|---|"]
     for title, run, model, feat in RUNS:
         r = load(run, model, "report")
-        for name, v in [(f"Probe ({feat}, pre-registered)", r["signal"][feat]["probe"]),
+        nested = load(run, model, "nested_layer_cv")
+        hf = HAND_FIXED[model]
+        probe_rows = [(f"Probe, layer chosen by nested CV ({feat})", nested["nested"])]
+        if hf != feat:
+            probe_rows.append((f"Probe, hand-fixed layer ({hf}; robustness)", r["signal"][hf]["probe"]))
+        for name, v in probe_rows + [
                         ("Model's own confidence (-mean log-prob)", r["baseline"]["neg_mean_logprob"]),
                         ("Text: bag of words", r["text_baseline"]["bag_of_words_added_lines"]),
                         ("Text: length + keyword counts", r["text_baseline"]["length_and_counts"])]:

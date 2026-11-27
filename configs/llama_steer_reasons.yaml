@@ -1,0 +1,49 @@
+# Follow-up steering experiment (Llama-3.1-8B, layer 15): one direction per failure type.
+# Same 57 held-out problems as llama_steer. Direction for failure type R (scripts/make_reason_vectors.py):
+# mean over the 65 training problems of mean(failed with R) - mean(failed without R), mean-pooled L15.
+# Question: does steering along R's direction raise the share of failures of type R specifically?
+# Caveat found before running: the four directions are nearly one axis (postcondition vs. the three
+# loop/indexing types, |cosine| 0.83-0.95; still 0.5-0.9 after removing the generic direction).
+# Strength 3 as in llama_steer (the largest strength that kept outputs well-formed).
+
+run_name: llama_steer_reasons
+output_dir: outputs
+
+generation:
+  samples_per_problem: 8
+  temperature: 0.8          # same as llama_main
+  top_p: 0.95
+  max_new_tokens: 2048
+  batch_size: 4
+
+dafny:
+  binary: dafny
+  timeout_seconds: 120
+  verification_time_limit: 30
+
+steering:
+  layer: 15                 # residual stream after decoder block 15 (Llama Scope L15R)
+  vector_file: wrong_proof_vector_L15.npy   # the generic direction, for toward_fail_3
+  seed: 0                   # same random direction as llama_steer
+  conditions:
+    - {name: none, kind: none}
+    - {name: random_3, kind: random, strength: 3.0}
+    - {name: toward_fail_3, kind: toward_fail, strength: 3.0}
+    - {name: postcondition_3, kind: file, vector_file: reason_vector_postcondition_L15.npy, strength: 3.0}
+    - {name: invariant_on_entry_3, kind: file, vector_file: reason_vector_invariant_on_entry_L15.npy, strength: 3.0}
+    - {name: invariant_not_maintained_3, kind: file, vector_file: reason_vector_invariant_not_maintained_L15.npy, strength: 3.0}
+    - {name: index_out_of_range_3, kind: file, vector_file: reason_vector_index_out_of_range_L15.npy, strength: 3.0}
+
+models:
+  # SAE model: Llama Scope SAEs are trained on the *base* model's residual stream.
+  llama:
+    hf_id: meta-llama/Llama-3.1-8B
+    chat: false             # base model: plain completion prompt
+    dtype: bfloat16
+    layers: [8, 15, 23]     # residual stream after these blocks (Llama Scope names these L8R, L15R, ...)
+    # Llama Scope SAEs for the same layers (8x width = 32,768 features), for questions 2-3
+    sae:
+      repo: OpenMOSS-Team/Llama3_1-8B-Base-LXR-8x
+      folder: "Llama3_1-8B-Base-L{layer}R-8x"
+      layers: [8, 15, 23]
+

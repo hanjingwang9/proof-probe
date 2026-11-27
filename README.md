@@ -13,15 +13,15 @@ Models: **Llama-3.1-8B** (has pretrained SAEs from Llama Scope) and **Qwen3.8-27
 
 ## Results (main runs)
 
-AUROC for predicting failure, across problems / within the same problem:
+AUROC for predicting failure, across problems / within the same problem. The probe's layer is chosen by nested cross-validation (inside the training problems only):
 
 | | Probe | Model's confidence (log-prob) | Text (bag of words) |
 |---|---|---|---|
 | Llama-3.1-8B (layer 15) | 0.87 / 0.91 | 0.42 / 0.60 | 0.82 / 0.81 |
-| Qwen3.8-27B (layer 32) | 0.82 / 0.69 | 0.63 / 0.70 | 0.79 / 0.55 |
+| Qwen3.8-27B (layer 48) | 0.86 / 0.77 | 0.63 / 0.70 | 0.79 / 0.55 |
 
-1. **Failure:** the probe beats the model's confidence on Llama (Qwen within problem: a tie). It beats the text baseline mainly *within* a problem (+0.10 Llama, +0.14 Qwen).
-2. **Failure reasons:** within a problem, the probe beats the text baseline for the common reasons on both models; across problems they tie.
+1. **Failure:** the probe beats the model's confidence on both models (for Qwen within a problem, by less: +0.07). It beats the text baseline mainly *within* a problem (+0.10 Llama, +0.22 Qwen). Qwen's hand-fixed layer 32 gives 0.82 / 0.69.
+2. **Failure reasons:** within a problem, the probe beats the text baseline for most common reasons on both models; across problems they tie.
 3. **SAE features (Llama only):** only 10 of 286 top features are explained by how often one token appears. Hand-reading 15 features: 9 are clear, mostly anchored at the place an error would occur (e.g. array indexing for out-of-range errors). Neuronpedia labels rarely fit Dafny.
 4. **Cheating:** each passing attempt is re-verified on the unchanged original program. Cheat rate is 1.6% (Llama) and 0.4% (Qwen), all reviewed by hand.
 
@@ -59,7 +59,7 @@ python -m proofprobe.pilot steer       --model llama --config configs/llama_stee
 
 Swap `--model qwen` for the strong model, and `--config configs/llama_main.yaml` (or `qwen_main.yaml`) for the main runs. The report (`outputs/<run>/<model>_report.json`) has pass rates, failure reasons, cheat flags, and probe / vector / baseline AUROCs per layer.
 
-Follow-up analyses are in `scripts/`: `compare_probe_text.py`, `compare_reasons.py` (probe vs. text), `check_cheats.py` + `make_cheat_sheet.py` (cheat check and review sheets), `feature_syntax_check.py` + `feature_examples.py` (SAE features), `make_steer_vector.py` + `steer_analysis.py` (steering), `make_figures.py`.
+Follow-up analyses are in `scripts/`: `compare_probe_text.py`, `compare_reasons.py` (probe vs. text), `nested_layer_cv.py`, `length_check.py`, `check_cheats.py` + `make_cheat_sheet.py` (cheat check and review sheets), `feature_syntax_check.py` + `feature_examples.py` (SAE features), `make_steer_vector.py` + `steer_analysis.py` (steering), `make_figures.py`.
 
 
 `scripts/gpu_job.sh` runs generation and then activations. For example, Qwen on two 48 GB GPUs:

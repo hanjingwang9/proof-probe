@@ -69,7 +69,8 @@ def stage_steer(cfg, args):
 
     model, tok = load_model(cfg["models"][args.model])
     vector = np.load(d / scfg["vector_file"])
-    vecs = steering_vectors(vector, scfg["conditions"], vector.shape[0], seed=scfg.get("seed", 0))
+    extra = {c["vector_file"]: np.load(d / c["vector_file"]) for c in scfg["conditions"] if c.get("vector_file")}
+    vecs = steering_vectors(vector, scfg["conditions"], vector.shape[0], seed=scfg.get("seed", 0), extra=extra)
     mcfg = cfg["models"][args.model]
     n = 0
     with open(out, "a") as f:
