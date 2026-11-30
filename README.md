@@ -25,9 +25,17 @@ AUROC for predicting failure, across problems / within the same problem. The pro
 3. **SAE features (Llama only):** only 10 of 286 top features are explained by how often one token appears. Hand-reading 15 features: 9 are clear, mostly anchored at the place an error would occur (e.g. array indexing for out-of-range errors). Neuronpedia labels rarely fit Dafny.
 4. **Cheating:** each passing attempt is re-verified on the unchanged original program. Cheat rate is 1.6% (Llama) and 0.4% (Qwen), all reviewed by hand.
 
-**Steering** Llama along the "wrong proof" direction (layer 15, strength 3) lowers the pass rate from 0.20 to 0.07, and by 0.08 more than a random direction. Steering toward "pass" does no better than random.
+**Steering** Llama along the "wrong proof" direction (layer 15, strength 3) lowers the pass rate from 0.20 to 0.07, and by 0.08 more than a random direction. Steering toward "pass" does no better than random. One direction per failure type also lowers the pass rate, but none raises its own failure type.
 
-Figures and tables: `scripts/make_figures.py`.
+**Whether, not where:** the probe's per-token values don't point at the line Dafny flags (the flagged line ranks at about the median), so the probe tracks *whether* an attempt fails, not *where*.
+
+Figures: `scripts/make_figures.py`, `scripts/make_report_figures.py`.
+
+## Proof viewer (prototype)
+
+Open `viewer/proof_viewer.html` in a browser (no server or internet needed). It shows an overview map of every Llama attempt (probe score vs. the model's confidence, coloured by Dafny's verdict) and 18 demo problems, where each attempt's tokens are shaded by the probe, the model's surprise, or an SAE feature. Attempts are ordered by probe score by default.
+
+To rebuild it: `scripts/viewer_prep.py` (refit the probe without the demo problems), `scripts/viewer_tokens.py` (per-token values, GPU; `viewer_job.sh`), then `python scripts/build_viewer.py`.
 
 ## Setup
 
@@ -59,8 +67,7 @@ python -m proofprobe.pilot steer       --model llama --config configs/llama_stee
 
 Swap `--model qwen` for the strong model, and `--config configs/llama_main.yaml` (or `qwen_main.yaml`) for the main runs. The report (`outputs/<run>/<model>_report.json`) has pass rates, failure reasons, cheat flags, and probe / vector / baseline AUROCs per layer.
 
-Follow-up analyses are in `scripts/`: `compare_probe_text.py`, `compare_reasons.py` (probe vs. text), `nested_layer_cv.py`, `length_check.py`, `check_cheats.py` + `make_cheat_sheet.py` (cheat check and review sheets), `feature_syntax_check.py` + `feature_examples.py` (SAE features), `make_steer_vector.py` + `steer_analysis.py` (steering), `make_figures.py`.
-
+Follow-up analyses are in `scripts/`: `compare_probe_text.py`, `compare_reasons.py` (probe vs. text), `nested_layer_cv.py`, `length_check.py`, `check_cheats.py` + `make_cheat_sheet.py` (cheat check and review sheets), `feature_syntax_check.py` + `feature_examples.py` (SAE features), `make_steer_vector.py` + `steer_analysis.py` (steering), `make_reason_vectors.py` + `steer_reason_shares.py` (per-failure-type steering), `errorline_*.py` (does the probe point at the flagged line?).
 
 `scripts/gpu_job.sh` runs generation and then activations. For example, Qwen on two 48 GB GPUs:
 
@@ -73,7 +80,6 @@ bash scripts/gpu_job.sh qwen configs/qwen_v2_2gpu.yaml 38
 ```
 
 Then copy `outputs/<run_name>/qwen_*` back and run `verify` and `report` where Dafny is installed.
-
 
 ## Layout
 
@@ -90,6 +96,4 @@ Then copy `outputs/<run_name>/qwen_*` back and run `verify` and `report` where D
 | `proofprobe/sae.py`, `sae_analysis.py` | Llama Scope SAE features and feature ranking |
 | `proofprobe/steer.py` | Adds a steering vector to one layer during generation |
 | `proofprobe/pilot.py` | Command-line entry point |
-
-## TODO
-- Per-token activations and the interactive proof viewer
+| `viewer/` | The proof viewer: `proof_viewer.html` (local app), `index.html` (page source), `viewer_data.json` |
