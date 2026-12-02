@@ -1,6 +1,7 @@
-# proof-probe (CS 2520r Final Project, Fall 2026)
+# Do language models know when their proofs are wrong? 
+**CS 2520r Final Project, Fall 2026, by Hanjing Wang**
 
-Do language models know when their proofs are wrong? This project looks inside open models while they write Dafny annotations (loop invariants, assertions) and checks whether their internal activations predict what the Dafny verifier will say.
+This project looks inside open models while they write Dafny annotations (loop invariants, assertions) and checks whether their internal activations predict what the Dafny verifier will say.
 
 4 questions we hope to answer:
 
@@ -10,6 +11,12 @@ Do language models know when their proofs are wrong? This project looks inside o
 4. When an attempt passes by cheating (e.g. `assume`, or weakening the spec), can a probe detect it?
 
 Models: **Llama-3.1-8B** (has pretrained SAEs from Llama Scope) and **Qwen3.8-27B** (stronger; probes and vectors only).
+
+## Proof viewer (prototype)
+
+Open `viewer/proof_viewer.html` in a browser (no server or internet needed). It shows an overview map of every Llama attempt (probe score vs. the model's confidence, coloured by Dafny's verdict) and 18 demo problems, where each attempt's tokens are shaded by the probe, the model's surprise, or an SAE feature. Attempts are ordered by probe score by default.
+
+To rebuild it: `scripts/viewer_prep.py` (refit the probe without the demo problems), `scripts/viewer_tokens.py` (per-token values, GPU; `viewer_job.sh`), then `python scripts/build_viewer.py`.
 
 ## Results (main runs)
 
@@ -30,12 +37,6 @@ AUROC for predicting failure, across problems / within the same problem. The pro
 **Whether, not where:** the probe's per-token values don't point at the line Dafny flags (the flagged line ranks at about the median), so the probe tracks *whether* an attempt fails, not *where*.
 
 Figures: `scripts/make_figures.py`, `scripts/make_report_figures.py`.
-
-## Proof viewer (prototype)
-
-Open `viewer/proof_viewer.html` in a browser (no server or internet needed). It shows an overview map of every Llama attempt (probe score vs. the model's confidence, coloured by Dafny's verdict) and 18 demo problems, where each attempt's tokens are shaded by the probe, the model's surprise, or an SAE feature. Attempts are ordered by probe score by default.
-
-To rebuild it: `scripts/viewer_prep.py` (refit the probe without the demo problems), `scripts/viewer_tokens.py` (per-token values, GPU; `viewer_job.sh`), then `python scripts/build_viewer.py`.
 
 ## Setup
 
