@@ -35,7 +35,7 @@ def load(run, model, name):
 
 def q1(out):
     """Dot plot: AUROC of probe / model confidence / bag of words, across and within problems."""
-    methods = [("Probe (layer chosen by nested CV)", BLUE), ("Model's own confidence", ORANGE), ("Text: bag of words", AQUA)]
+    methods = [("Probe (layer chosen by nested CV)", BLUE), ("Model's own confidence", ORANGE), ("Text: TF–IDF", AQUA)]
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), sharey=True)
     rows, labels = [], []
     for title, run, model, feat in RUNS:
@@ -132,7 +132,7 @@ def q2(out):
         ax.invert_yaxis()
         ax.set_title(title, loc="left")
         ax.grid(axis="y", visible=False)
-    fig.supxlabel("Probe minus bag-of-words AUROC (95% CI)", fontsize=11, color=INK2, y=0.06)
+    fig.supxlabel("Probe minus TF–IDF AUROC (95% CI)", fontsize=11, color=INK2, y=0.06)
     h, lab = axes[0].get_legend_handles_labels()
     fig.legend(h, lab, loc="upper center", ncol=2, bbox_to_anchor=(0.5, 1.0))
     fig.text(0.5, 0.005, "Each failure type vs. the other failures, among failed attempts. Right of 0 = activations "
