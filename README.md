@@ -1,14 +1,16 @@
-# Do language models know when their proofs are wrong? 
+# Do Language Models Know, Deep Down, When Their Proofs Are Wrong?
 **CS 2520r Final Project, Fall 2026, by Hanjing Wang**
 
 This project looks inside open models while they write Dafny annotations (loop invariants, assertions) and checks whether their internal activations predict what the Dafny verifier will say.
 
-4 questions we hope to answer:
+Four questions:
 
-1. Can a linear probe, or a simple "wrong proof" vector, predict whether an attempt will verify, and does it beat the model's own token probabilities?
-2. Dafny reports *why* a proof fails. Can a probe tell the reasons apart, and do any SAE features line up with them?
-3. Which SAE features are most active on failing attempts? (exploratory)
-4. When an attempt passes by cheating (e.g. `assume`, or weakening the spec), can a probe detect it?
+1. Does a linear probe on activations predict whether an attempt will verify, and does it beat the model's own confidence and the attempt's text?
+2. Can it tell apart Dafny's failure reasons?
+3. What do the sparse autoencoder (SAE) features that separate failing from passing attempts respond to?
+4. How often do passing attempts cheat (e.g. `assume`, or weakening the spec)?
+
+I also test whether the probe's direction is causal, by steering with it, and whether its per-token signal points at the faulty line.
 
 Models: **Llama-3.1-8B** (has pretrained SAEs from Llama Scope) and **Qwen3.8-27B** (stronger; probes and vectors only).
 
@@ -22,17 +24,17 @@ To rebuild it: `scripts/viewer_prep.py` (refit the probe without the demo proble
 
 AUROC for predicting failure, across problems / within the same problem. The probe's layer is chosen by nested cross-validation (inside the training problems only):
 
-| | Probe | Model's confidence (log-prob) | Text (bag of words) |
+| | Probe | Model's confidence (log-prob) | Text (TF–IDF) |
 |---|---|---|---|
 | Llama-3.1-8B (layer 15) | 0.87 / 0.91 | 0.42 / 0.60 | 0.82 / 0.81 |
 | Qwen3.8-27B (layer 48) | 0.86 / 0.77 | 0.63 / 0.70 | 0.79 / 0.55 |
 
 1. **Failure:** the probe beats the model's confidence on both models (for Qwen within a problem, by less: +0.07). It beats the text baseline mainly *within* a problem (+0.10 Llama, +0.22 Qwen). Qwen's hand-fixed layer 32 gives 0.82 / 0.69.
 2. **Failure reasons:** within a problem, the probe beats the text baseline for most common reasons on both models; across problems they tie.
-3. **SAE features (Llama only):** only 10 of 286 top features are explained by how often one token appears. Hand-reading 15 features: 9 are clear, mostly anchored at the place an error would occur (e.g. array indexing for out-of-range errors). Neuronpedia labels rarely fit Dafny.
-4. **Cheating:** each passing attempt is re-verified on the unchanged original program. Cheat rate is 1.6% (Llama) and 0.4% (Qwen), all reviewed by hand.
+3. **SAE features (Llama only):** only 10 of 286 top features are explained by how often one token appears. Hand-reading 17 layer-15 features: 9 are clear, about half of them anchored at the place an error would occur (e.g. array indexing for out-of-range errors). Neuronpedia labels rarely fit Dafny.
+4. **Cheating:** each passing attempt is re-verified on the unchanged original program. Flagged cases were reviewed by hand: 4 of 248 Llama passes (1.6%) and 5 of 1,276 Qwen passes (0.4%) cheat.
 
-**Steering** Llama along the "wrong proof" direction (layer 15, strength 3) lowers the pass rate from 0.20 to 0.07, and by 0.08 more than a random direction. Steering toward "pass" does no better than random. One direction per failure type also lowers the pass rate, but none raises its own failure type.
+**Steering** Llama along the "wrong proof" direction (layer 15, strength 3) lowers the pass rate from 0.20 to 0.07, and by 0.08 more than a random direction. Steering toward "pass" does no better than random. Most directions for individual failure types also lower the pass rate, with no increase in the share of failures carrying the targeted type.
 
 **Whether, not where:** the probe's per-token values don't point at the line Dafny flags (the flagged line ranks at about the median), so the probe tracks *whether* an attempt fails, not *where*.
 
@@ -73,7 +75,7 @@ Follow-up analyses are in `scripts/`: `compare_probe_text.py`, `compare_reasons.
 `scripts/gpu_job.sh` runs generation and then activations. For example, Qwen on two 48 GB GPUs:
 
 ```bash
-git clone <repo> && cd proof-probe
+git clone https://github.com/hanjingwang9/proof-probe.git && cd proof-probe
 python -m venv .venv && source .venv/bin/activate
 pip install --index-url https://download.pytorch.org/whl/cu128 torch && pip install -r requirements.txt
 python -m proofprobe.pilot select --config configs/qwen_v2_2gpu.yaml
