@@ -158,6 +158,34 @@ def _score_summary(y, score, groups, seed=0):
     }
 
 
+def paired_auroc_diff(y, s1, s2, groups, n_boot=2000, seed=0, include_within=True):
+    """AUROC(s1) - AUROC(s2) on the same attempts, across and within problem, with a paired bootstrap over problems.
+
+    Each resample draws problems with replacement and scores both methods on it, so the interval is for the
+    difference itself. Returns {"across": diffs, "within": diffs} (arrays of resampled differences).
+    """
+    rng = np.random.default_rng(seed)
+    uniq = np.unique(groups)
+    ix = {k: np.flatnonzero(groups == k) for k in uniq}
+    per1, per2 = _per_problem_aurocs(y, s1, groups), _per_problem_aurocs(y, s2, groups)
+    mixed = np.array(sorted(per1))
+    across, within = [], []
+    for _ in range(n_boot):
+        take = np.concatenate([ix[k] for k in rng.choice(uniq, len(uniq))])
+        a, b = _auroc(y[take], s1[take]), _auroc(y[take], s2[take])
+        if a is not None:
+            across.append(a - b)
+        if include_within:  # skip when each group is a single item (e.g. problem-level labels)
+            within.append(np.mean([per1[k] - per2[k] for k in rng.choice(mixed, len(mixed))]))
+    return {"across": np.array(across), "within": np.array(within)}
+
+
+def diff_summary(diffs):
+    """Mean and 95% interval of resampled differences, plus the share of resamples at or below zero."""
+    lo, hi = np.percentile(diffs, [2.5, 97.5])
+    return {"mean": round(float(np.mean(diffs)), 4), "ci_95": [round(float(lo), 4), round(float(hi), 4)],
+            "share_le_0": round(float(np.mean(diffs <= 0)), 4)}
+
 def _out_of_fold(X, y, groups, fit_predict, n_splits=5):
     """Scores for every attempt from a model trained on other problems only."""
     from sklearn.model_selection import GroupKFold

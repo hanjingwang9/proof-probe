@@ -18,6 +18,8 @@ output_hidden_states, which would keep every layer in GPU memory.
 
 TODO (for the proof viewer): also save per-token activations at one layer.
 """
+from contextlib import contextmanager
+
 import numpy as np
 from tqdm import tqdm
 
@@ -33,15 +35,10 @@ def decoder_layers(model):
     raise RuntimeError(f"couldn't find a ModuleList of {n} decoder layers")
 
 
-def record(model, tok, mcfg, attempts):
-    import torch
-
-    layers = mcfg["layers"]
+@contextmanager
+def capture_layers(model, layers):
+    """Forward hooks on the given decoder blocks; yields a dict filled with {layer: block output} on each forward pass."""
     blocks = decoder_layers(model)
-    last = {L: [] for L in layers}
-    mean = {L: [] for L in layers}
-    logprob_stats = []
-
     captured = {}
 
     def hook(L):
@@ -51,6 +48,21 @@ def record(model, tok, mcfg, attempts):
 
     handles = [blocks[L].register_forward_hook(hook(L)) for L in layers]
     try:
+        yield captured
+    finally:
+        for h in handles:
+            h.remove()
+
+
+def record(model, tok, mcfg, attempts):
+    import torch
+
+    layers = mcfg["layers"]
+    last = {L: [] for L in layers}
+    mean = {L: [] for L in layers}
+    logprob_stats = []
+
+    with capture_layers(model, layers) as captured:
         for att in tqdm(attempts, desc="activations"):
             prompt_ids = tok(att["prompt"], add_special_tokens=not mcfg.get("chat", False))["input_ids"]
             attempt_ids = tok(att["completion"], add_special_tokens=False)["input_ids"]
@@ -92,9 +104,6 @@ def record(model, tok, mcfg, attempts):
                     "n_tokens": int(len(token_lp)),
                 }
             )
-    finally:
-        for h in handles:
-            h.remove()
 
     arrays = {}
     for L in layers:

@@ -84,6 +84,23 @@ bash scripts/gpu_job.sh qwen configs/qwen_v2_2gpu.yaml 38
 
 Then copy `outputs/<run_name>/qwen_*` back and run `verify` and `report` where Dafny is installed.
 
+## Follow-up experiments
+
+Three questions after the report: can the probe pick which attempt to submit, does it beat simply asking the model, and can a probe on the prompt alone predict whether a problem will be solved? Main-run results (AUROC across / within problem):
+
+1. **Selection** (`selection_analysis.py`, no GPU): submitting the probe's pick among k = 5 attempts gives a pass rate of 0.257 vs 0.096 for a random pick (Llama) and 0.538 vs 0.458 (Qwen).
+2. **Asking the model** (`self_confidence.py` on GPU, then `selfconf_analysis.py`): the model's own P(Yes) to "Will Dafny verify this program?" is near chance for Llama (0.44 / 0.56, probe 0.87 / 0.91) but close to the probe for Qwen (0.82 / 0.74, probe 0.86 / 0.77). Qwen's verbalized 0–100 probability gives 0.78 / 0.63.
+3. **Solvability from the prompt** (`prompt_activations.py` on GPU, then `difficulty_analysis.py`): predicting whether any of the 10 attempts verifies, with the layer chosen by nested cross-validation, gives AUROC 0.86 (Llama) and 0.84 (Qwen), vs 0.80 and 0.81 for TF–IDF on the program text.
+
+```bash
+bash scripts/research_job.sh configs/qwen_main.yaml qwen prompt,ptrue,verbal 75   # GPU; resumes if interrupted
+python scripts/selection_analysis.py qwen_main qwen mean_L48
+python scripts/selfconf_analysis.py  qwen_main qwen mean_L48
+python scripts/difficulty_analysis.py qwen_main qwen
+```
+
+The GPU steps save progress as they go (`proofprobe/checkpoint.py`), so a pre-empted or killed job continues where it stopped when rerun.
+
 ## Layout
 
 | File | What it does |
@@ -96,6 +113,7 @@ Then copy `outputs/<run_name>/qwen_*` back and run `verify` and `report` where D
 | `proofprobe/cheats.py` | Flags edits to the original program, `assume`, `{:verify false}`, new `requires`; rebuilds an attempt on the original for re-verification |
 | `proofprobe/activations.py` | Saves activations and token log-probabilities per attempt |
 | `proofprobe/report.py` | Summary, probes, baselines, paired bootstrap tests |
+| `proofprobe/checkpoint.py` | Crash-safe, resumable output for long GPU jobs |
 | `proofprobe/sae.py`, `sae_analysis.py` | Llama Scope SAE features and feature ranking |
 | `proofprobe/steer.py` | Adds a steering vector to one layer during generation |
 | `proofprobe/pilot.py` | Command-line entry point |

@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from proofprobe.io import read_jsonl
-from proofprobe.report import load_results, _auroc, _logreg, _out_of_fold, _per_problem_aurocs, bag_of_words, text_features
+from proofprobe.report import load_results, _auroc, _logreg, _out_of_fold, _per_problem_aurocs, bag_of_words, diff_summary, paired_auroc_diff, text_features
 
 run = sys.argv[1]
 model = sys.argv[2] if len(sys.argv) > 2 else "llama"
@@ -59,27 +59,16 @@ elif text_kind == "combined":
 else:
     s_text = _out_of_fold(F, y, g, _logreg(1.0))
 
-rng = np.random.default_rng(0)
-uniq = np.unique(g)
-ix = {k: np.flatnonzero(g == k) for k in uniq}
-per_probe, per_text = _per_problem_aurocs(y, s_probe, g), _per_problem_aurocs(y, s_text, g)
-mixed = np.array(sorted(per_probe))
-diff_across, diff_within = [], []
-for _ in range(2000):
-    take = np.concatenate([ix[k] for k in rng.choice(uniq, len(uniq))])
-    a, b = _auroc(y[take], s_probe[take]), _auroc(y[take], s_text[take])
-    if a is not None:
-        diff_across.append(a - b)
-    diff_within.append(np.mean([per_probe[k] - per_text[k] for k in rng.choice(mixed, len(mixed))]))
+diffs = paired_auroc_diff(y, s_probe, s_text, g)
+mixed = _per_problem_aurocs(y, s_probe, g)
 
 
-def show(name, diffs):
-    diffs = np.array(diffs)
-    lo, hi = np.percentile(diffs, [2.5, 97.5])
-    print(f"  {name}: {diffs.mean():+.2f} [{lo:+.2f}, {hi:+.2f}]  (share of resamples with diff <= 0: {np.mean(diffs <= 0):.3f})")
+def show(name, d):
+    r = diff_summary(d)
+    print(f"  {name}: {r['mean']:+.2f} [{r['ci_95'][0]:+.2f}, {r['ci_95'][1]:+.2f}]  (share of resamples with diff <= 0: {r['share_le_0']:.3f})")
 
 
 print(f"{run} / {model} / {feature} vs text={text_kind}: {len(y)} attempts, {int((y == 0).sum())} verified, {len(mixed)} problems with both")
 print(f"  probe AUROC {_auroc(y, s_probe):.2f} | text baseline AUROC {_auroc(y, s_text):.2f} | score correlation {np.corrcoef(s_probe, s_text)[0, 1]:.2f}")
-show("probe - text, across problems", diff_across)
-show("probe - text, within problem ", diff_within)
+show("probe - text, across problems", diffs["across"])
+show("probe - text, within problem ", diffs["within"])
